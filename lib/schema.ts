@@ -8,7 +8,7 @@ import { VELO_SEED_SQL, veloSeedData } from "./veloSeed";
  * `db/schema.sql` is a human-readable copy of this.
  */
 /** Bump when SCHEMA_SQL changes; surfaced by /api/setup to spot a stale deploy. */
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 
 /** Single-quote a value for inline SQL. Only ever sees our own constants. */
 const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
@@ -553,6 +553,32 @@ CREATE TABLE IF NOT EXISTS password_reset_sends (
 CREATE INDEX IF NOT EXISTS password_reset_sends_sent_at_idx
   ON password_reset_sends(sent_at);
 ${VELO_SEED_SQL}
+
+-- v30: lock every table against Supabase's web API. KEEP THIS BLOCK LAST.
+--
+-- Supabase serves the public schema over its own web API, and a table with row
+-- level security off can be read and changed there by anyone holding the
+-- project address and anon key, going around every login and role check in the
+-- app. Locking with NO policies means that route gets nothing. The app is not
+-- affected: it connects directly as the owner of these tables, and row level
+-- security does not apply to an owner. Do not add policies, and never FORCE it.
+--
+-- Every table the connected user owns, not a typed list, so a table added later
+-- (above this block) and leftovers from older versions are covered. Tables
+-- owned by someone else are skipped because altering them is an error. Only
+-- unlocked ones are touched, so a repeat run takes no table locks.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = current_schema()
+      AND tableowner = current_user
+      AND NOT rowsecurity
+  LOOP
+    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', current_schema(), t.tablename);
+  END LOOP;
+END $$;
 `;
 
 /** The one real session already logged, imported so there is live data on day one. */

@@ -1,4 +1,4 @@
--- Generated from lib/schema.ts (SCHEMA_VERSION 29). Do not edit by hand.
+-- Generated from lib/schema.ts (SCHEMA_VERSION 30). Do not edit by hand.
 -- Applied by GET /api/setup?key=SETUP_KEY
 
 CREATE TABLE IF NOT EXISTS athletes (
@@ -722,3 +722,29 @@ INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('16u-rapsodo-av
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('17u-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('18u-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('pros-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
+
+-- v30: lock every table against Supabase's web API. KEEP THIS BLOCK LAST.
+--
+-- Supabase serves the public schema over its own web API, and a table with row
+-- level security off can be read and changed there by anyone holding the
+-- project address and anon key, going around every login and role check in the
+-- app. Locking with NO policies means that route gets nothing. The app is not
+-- affected: it connects directly as the owner of these tables, and row level
+-- security does not apply to an owner. Do not add policies, and never FORCE it.
+--
+-- Every table the connected user owns, not a typed list, so a table added later
+-- (above this block) and leftovers from older versions are covered. Tables
+-- owned by someone else are skipped because altering them is an error. Only
+-- unlocked ones are touched, so a repeat run takes no table locks.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = current_schema()
+      AND tableowner = current_user
+      AND NOT rowsecurity
+  LOOP
+    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', current_schema(), t.tablename);
+  END LOOP;
+END $$;

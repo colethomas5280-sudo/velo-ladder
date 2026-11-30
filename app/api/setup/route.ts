@@ -49,6 +49,20 @@ async function verify() {
     WHERE table_schema = current_schema()
   `) as { table_name: string }[];
 
+  /*
+   * Tables still open to Supabase's web API. The schema locks every table this
+   * database user owns, so anything named here belongs to someone else and
+   * needs locking by hand. Read from the database, not from the schema, so it
+   * also catches a table this code has never heard of.
+   */
+  const unlocked = (
+    (await sql`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = current_schema() AND NOT rowsecurity
+      ORDER BY tablename
+    `) as { tablename: string }[]
+  ).map((r) => r.tablename);
+
   const present = new Set(rows.map((r) => r.table_name));
   const tablesMissing = EXPECTED_TABLES.filter((t) => !present.has(t));
 
@@ -112,6 +126,7 @@ async function verify() {
       EXPECTED_TABLES.map((t) => [t, present.has(t)]),
     ) as Record<string, boolean>,
     missing: tablesMissing,
+    unlocked,
     lifts: {
       live: menu.filter((r) => !r.archived).length,
       archived: menu.filter((r) => r.archived).length,
@@ -241,11 +256,15 @@ export async function GET(request: Request) {
       seed,
       // Named rather than left in the numbers: a lift that failed to insert
       // is a lift athletes cannot log, and a standard with nothing to bind to.
-      ...(state.lifts.missingSeed.length ||
+      ...(state.unlocked.length ||
+      state.lifts.missingSeed.length ||
       state.recipes.missingSeed.length ||
       veloWarnings(state.velo).length
         ? {
             warning: [
+              state.unlocked.length &&
+                `${state.unlocked.length} table(s) have row level security off, so ` +
+                  `Supabase's web API can reach them: ${state.unlocked.join(", ")}.`,
               state.lifts.missingSeed.length &&
                 `${state.lifts.missingSeed.length} seed lift(s) are not in the menu: ` +
                   `${state.lifts.missingSeed.join(", ")}. Athletes cannot log them.`,

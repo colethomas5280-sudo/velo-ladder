@@ -687,3 +687,88 @@ test("two athletes cannot hold the same reset token hash, but any number can hol
     /duplicate key|unique/i,
   );
 });
+
+/*
+ * v30 turns row level security on for every table.
+ *
+ * Supabase serves the public schema through its own web API, and a table with
+ * this off is readable and writable there by anyone holding the project's
+ * address and anon key, going around every login and role check in the app.
+ * Cole found 20 such tables from Supabase's warning emails. The app connects
+ * directly as the tables' owner, which row level security does not restrict,
+ * so locking with NO policies shuts that door and changes nothing for the app.
+ */
+const unlockedIn = async (db: Db): Promise<string[]> =>
+  (
+    await db.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity ORDER BY tablename",
+    )
+  ).rows.map((r) => String(r.tablename));
+
+test("every table setup creates comes out locked", async () => {
+  const db = await freshDb();
+  await applyAsProduction(db, SCHEMA_SQL);
+  assert.ok((await tablesIn(db)).length >= 14, "the tables are there to be checked");
+  // A new table added below the locking step would show up here.
+  assert.deepEqual(await unlockedIn(db), []);
+});
+
+test("v30 locks an existing database, leftover tables included, and keeps its data", async () => {
+  const marker = SCHEMA_SQL.indexOf("-- v30:");
+  assert.ok(marker > -1, "could not find the v30 block");
+
+  const db = await freshDb();
+  await applyAsProduction(db, SCHEMA_SQL.slice(0, marker));
+  // Production still has tables from the old email-link login that the schema
+  // no longer mentions.
+  await db.query("CREATE TABLE verification_token (identifier text)");
+  await db.query("INSERT INTO athletes (id, name) VALUES ('a1', 'Kept Athlete')");
+  assert.ok((await unlockedIn(db)).includes("athletes"), "the stand-in starts unlocked");
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  await applyAsProduction(db, SCHEMA_SQL);
+
+  assert.deepEqual(await unlockedIn(db), []);
+  const kept = await db.query("SELECT name FROM athletes WHERE id = 'a1'");
+  assert.equal(kept.rows[0]?.name, "Kept Athlete");
+});
+
+test("the lock shuts other roles out while the owning app role still reads and writes", async () => {
+  const db = await freshDb();
+  // Stands in for the app's connection: an owner with no special bypass.
+  await db.query("CREATE ROLE app_owner NOSUPERUSER NOBYPASSRLS");
+  await db.query("GRANT USAGE, CREATE ON SCHEMA public TO app_owner");
+  // Stands in for Supabase's web API role, which is granted access to tables.
+  await db.query("CREATE ROLE web_anon NOSUPERUSER NOBYPASSRLS");
+  await db.query("GRANT USAGE ON SCHEMA public TO web_anon");
+
+  await db.query("SET ROLE app_owner");
+  await applyAsProduction(db, SCHEMA_SQL);
+  await db.query("INSERT INTO athletes (id, name) VALUES ('a1', 'Owner Sees Me')");
+  const mine = await db.query("SELECT name FROM athletes WHERE id = 'a1'");
+  assert.equal(mine.rows.length, 1, "the app must still see its own data");
+  await db.query("GRANT SELECT, INSERT ON athletes TO web_anon");
+
+  await db.query("SET ROLE web_anon");
+  const theirs = await db.query("SELECT name FROM athletes");
+  assert.equal(theirs.rows.length, 0, "the web role sees nothing, even with a grant");
+  await assert.rejects(
+    db.query("INSERT INTO athletes (id, name) VALUES ('x', 'Intruder')"),
+    /row-level security/,
+  );
+  await db.query("RESET ROLE");
+});
+
+test("a table belonging to someone else is left alone and does not break setup", async () => {
+  const db = await freshDb();
+  await db.query("CREATE TABLE not_ours (x int)");
+  await db.query("CREATE ROLE app_owner NOSUPERUSER NOBYPASSRLS");
+  await db.query("GRANT USAGE, CREATE ON SCHEMA public TO app_owner");
+  await db.query("SET ROLE app_owner");
+
+  // Altering a table you do not own is an error, which would abort the setup run.
+  await applyAsProduction(db, SCHEMA_SQL);
+
+  assert.deepEqual(await unlockedIn(db), ["not_ours"]);
+  await db.query("RESET ROLE");
+});

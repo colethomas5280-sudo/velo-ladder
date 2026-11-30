@@ -861,6 +861,25 @@ Known remaining limit: if a request reaches the server but its reply is lost, th
 cannot tell it was saved and a retry would post it again (the sessions API has no
 idempotency key).
 
+## Row level security (schema v30)
+
+Supabase serves the `public` schema over its own web API. A table with row level
+security off can be read and changed there by anyone holding the project address and
+anon key, going around every login and role check in this app. It was off on every
+table until 2026-11-30, when Cole turned it on by hand after Supabase's warning emails.
+
+**The last block of `SCHEMA_SQL` now turns it on** for every table the connected
+database user owns. **Keep it last:** a table created below it would arrive unlocked
+(`lib/schema.test.ts` fails if one does).
+
+- **No policies, on purpose.** No policies means the web API gets nothing. Supabase's
+  assistant suggests adding some; do not. Its "RLS enabled, no policy" notes are expected.
+- **The app is unaffected** because it connects directly as the tables' owner, and row
+  level security does not apply to an owner. **Never `FORCE` it**: that would hide the
+  app's own data from the app.
+- **`/api/setup` reports `unlocked`**, the tables still open. It should be `[]`. Anything
+  named belongs to a different database user and has to be locked by hand.
+
 ## Local development
 
 Node is installed via **nvm** (`~/.nvm`, Node v24). If `node` isn't found, run:

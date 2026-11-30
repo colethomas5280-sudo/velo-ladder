@@ -37,6 +37,7 @@ type Body = {
   missing: string[];
   lifts: { live: number; archived: number; missingSeed: string[] };
   recipes: { live: number; archived: number; missingSeed: string[]; unsorted: number };
+  unlocked: string[];
   velo: {
     snapshot: string;
     ranges: { live: number; expected: number; noData: number; expectedNoData: number; missingSeed: string[] };
@@ -62,6 +63,7 @@ test("a clean run reports the whole seeded menu and nothing missing", async () =
   assert.deepEqual(body.lifts.missingSeed, [], "and the seed landed");
   assert.equal(body.lifts.live, seedLifts().length);
   assert.equal(body.warning, undefined);
+  assert.deepEqual(body.unlocked, [], "every table is locked against the web API");
 });
 
 test("running it twice changes nothing — no duplicate menu", async () => {
@@ -335,4 +337,42 @@ test("a value edited in the database is overwritten by the next run, which is by
   await run();
   const [row] = (await sql`SELECT notes FROM velo_ranges WHERE slug = '13u'`) as { notes: string }[];
   assert.notEqual(row.notes, "EDITED IN THE DATABASE");
+});
+
+test("a table that turns up unlocked is locked by the next run", async () => {
+  const { sql } = await import("@/lib/db");
+  await sql`CREATE TABLE zz_stray (x int)`;
+  try {
+    const body = await run();
+    assert.deepEqual(body.unlocked, []);
+    const [t] = (await sql`
+      SELECT rowsecurity FROM pg_tables WHERE tablename = 'zz_stray'
+    `) as { rowsecurity: boolean }[];
+    assert.equal(t.rowsecurity, true);
+  } finally {
+    await sql`DROP TABLE zz_stray`;
+  }
+});
+
+/*
+ * Setup can only lock tables its own database user owns. One it cannot lock
+ * must be named in the response Cole reads, not left silently open until
+ * Supabase emails him. The local database runs as a superuser that owns
+ * everything it creates, so this hands one table to a different owner.
+ */
+test("a table setup cannot lock is named in the response, with a warning", async () => {
+  const { sql } = await import("@/lib/db");
+  await sql`CREATE ROLE zz_other`;
+  await sql`CREATE TABLE zz_foreign (x int)`;
+  await sql`ALTER TABLE zz_foreign OWNER TO zz_other`;
+  try {
+    const body = await run();
+    assert.equal(body.ok, true, body.error);
+    assert.deepEqual(body.unlocked, ["zz_foreign"]);
+    assert.match(body.warning ?? "", /row level security/i);
+    assert.match(body.warning ?? "", /zz_foreign/);
+  } finally {
+    await sql`DROP TABLE zz_foreign`;
+    await sql`DROP ROLE zz_other`;
+  }
 });
