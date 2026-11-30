@@ -880,6 +880,21 @@ database user owns. **Keep it last:** a table created below it would arrive unlo
 - **`/api/setup` reports `unlocked`**, the tables still open. It should be `[]`. Anything
   named belongs to a different database user and has to be locked by hand.
 
+## Velocity ceiling (120 mph)
+
+`MAX_VELO_MPH` in `lib/velo.ts`. A missed decimal turns 83.9 into 839, so anything over
+120 is treated as a typo (120.0 is allowed).
+
+- **While typing** the box is marked red with a message. Typing is never blocked on
+  purpose: refusing the 9 in 839 would leave a believable 83 that saves unnoticed. The
+  app suggests the decimal but never changes a number.
+- **Saving** is stopped before the confirm box. Save all is held back entirely and names
+  each athlete and number; saving one athlete checks only theirs.
+- **The server rejects the whole session** with the same message. Before this it blanked
+  anything over 130 and saved the rest, so a throw could vanish silently.
+- **Stored sessions are read as before.** An older value between 121 and 130 still shows
+  and still counts; editing that session asks for it to be fixed first.
+
 ## Local development
 
 Node is installed via **nvm** (`~/.nvm`, Node v24). If `node` isn't found, run:

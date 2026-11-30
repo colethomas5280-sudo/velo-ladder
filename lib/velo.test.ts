@@ -15,6 +15,10 @@ import {
   isCalendarDate,
   scoredBoxes,
   PRIMER_BOXES,
+  MAX_VELO_MPH,
+  overLimit,
+  overLimitMessage,
+  throwValue,
   sBest,
   sAvg,
   hundredsG,
@@ -448,17 +452,54 @@ test("throw arrays must hold 4 or 5 boxes", () => {
   assert.equal(ok({ throws: { p1: "90,92,94" } }).ok, false);
 });
 
-test("out-of-range velocities are blanked, not accepted", () => {
-  const r = ok({ throws: { p1: [80, 131, 0, -5, 94] } });
+test("zero, negative and unreadable boxes are blanked, not accepted", () => {
+  const r = ok({ throws: { p1: [80, "x", 0, -5, 94] } });
   assert.equal(r.ok, true);
   assert.deepEqual(r.value!.throws.p1, [80, null, null, null, 94]);
 });
 
-test("130 is allowed and 131 is not", () => {
-  assert.deepEqual(ok({ throws: { p1: [80, 130, null, null] } }).value!.throws.p1, [
-    80, 130, null, null,
+/*
+ * A missed decimal point turns 83.9 into 839. The server used to blank
+ * anything over 130 and save the rest, so the throw vanished with no warning.
+ * Over the limit now rejects the whole save, loudly.
+ */
+test("120 is allowed and 120.1 rejects the whole session", () => {
+  assert.equal(MAX_VELO_MPH, 120);
+  assert.deepEqual(ok({ throws: { p1: [80, 120, null, null] } }).value!.throws.p1, [
+    80, 120, null, null,
   ]);
-  assert.equal(ok({ throws: { p1: [80, 131, null, null] } }).ok, false);
+  const r = ok({ throws: { p1: [80, 120.1, 94, null] } });
+  assert.equal(r.ok, false, "not saved with the bad number quietly dropped");
+  assert.equal(r.value, undefined);
+  assert.equal(r.error, "120.1 is over 120 mph. Fix it before saving.");
+});
+
+test("an over-limit number in any box or slot rejects, the primer included", () => {
+  assert.equal(ok({ throws: { p1: [839, 90, null, null] } }).ok, false);
+  const r = ok({ throws: { p1: [80, 90, null, null], p2: [80, "839", null, null] } });
+  assert.equal(r.ok, false);
+  assert.match(r.error!, /^839 is over 120 mph/);
+});
+
+test("overLimit finds the typed text of every box over the limit, in slot order", () => {
+  const throws = { p2: ["", "925", "", "", ""], p1: ["1000", "120", "119.9", "", "x"] };
+  assert.deepEqual(overLimit(throws, ["p1", "p2"]), ["1000", "925"]);
+  assert.deepEqual(overLimit({}, ["p1"]), []);
+});
+
+test("throwValue is a number up to the limit and null beyond it", () => {
+  assert.equal(throwValue("120"), 120);
+  assert.equal(throwValue("94."), 94);
+  assert.equal(throwValue("120.1"), null);
+  assert.equal(throwValue(""), null);
+});
+
+test("a decimal is suggested only when it is clearly what was meant", () => {
+  assert.equal(overLimitMessage("839"), "839 is over 120 mph. Did you mean 83.9?");
+  assert.equal(overLimitMessage("1025"), "1025 is over 120 mph. Did you mean 102.5?");
+  assert.equal(overLimitMessage("121.5"), "121.5 is over 120 mph.");
+  assert.equal(overLimitMessage("125"), "125 is over 120 mph.", "12.5 is not a pitch");
+  assert.equal(overLimitMessage("8390"), "8390 is over 120 mph.", "839 is no better");
 });
 
 test("a session needs at least one 100% throw", () => {

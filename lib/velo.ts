@@ -88,6 +88,55 @@ export function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : parseFloat(String(v));
   return isFinite(n) && n > 0 ? n : null;
 }
+
+/* ------------------------------------------------------------------ *
+ * The velocity ceiling
+ *
+ * A missed decimal turns 83.9 into 839. Anything over this is treated as a
+ * typo: marked as it is typed, refused on save, and refused by the server.
+ * It is checked where numbers are ENTERED. Reading stored sessions is left
+ * alone, so no record already on file changes.
+ * ------------------------------------------------------------------ */
+
+export const MAX_VELO_MPH = 120;
+
+const isOverLimit = (v: unknown) => (num(v) ?? 0) > MAX_VELO_MPH;
+
+/** A typed box as a velocity: null when blank, unreadable or over the ceiling. */
+export function throwValue(v: unknown): number | null {
+  return isOverLimit(v) ? null : num(v);
+}
+
+/** The typed text of every box over the ceiling, primer included, in slot order. */
+export function overLimit(
+  draftThrows: Record<string, string[]>,
+  slotKeys: string[],
+): string[] {
+  return slotKeys.flatMap((k) => (draftThrows[k] ?? []).filter(isOverLimit));
+}
+
+/**
+ * Suggests the decimal only when it is clearly what was meant: a whole number
+ * that becomes a believable pitch one place over. The app never changes the
+ * number itself.
+ */
+export function overLimitMessage(raw: string): string {
+  const shifted = Number(raw) / 10;
+  const meant =
+    /^\d+$/.test(raw) && shifted >= 30 && shifted <= MAX_VELO_MPH
+      ? ` Did you mean ${shifted.toFixed(1)}?`
+      : "";
+  return `${raw} is over ${MAX_VELO_MPH} mph.${meant}`;
+}
+
+/** The "nothing was saved" message for a list of bad numbers, or null if there are none. */
+export function limitError(bad: { name?: string; raw: string }[]): string | null {
+  if (!bad.length) return null;
+  const each = bad.map(
+    (b) => `${b.name ? `${b.name}: ` : ""}${overLimitMessage(b.raw)}`,
+  );
+  return `${each.join(" ")} Fix ${bad.length === 1 ? "it" : "them"} before saving.`;
+}
 export function mean(a: number[]): number | null {
   return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 }
@@ -397,6 +446,7 @@ export function validateSessionInput(input: unknown): {
   const validKeys = slotKeysFor(type);
   const throws: Throws = {};
   let hasHundred = false;
+  let tooFast: string | null = null;
   for (const [k, raw] of Object.entries(o.throws as Record<string, unknown>)) {
     if (!validKeys.has(k)) return { ok: false, error: `unknown slot '${k}' for ${type}` };
     if (!Array.isArray(raw) || raw.length < 4 || raw.length > BOXES_PER_SLOT)
@@ -404,11 +454,16 @@ export function validateSessionInput(input: unknown): {
     const arr = raw.map((v) => {
       if (v == null || v === "") return null;
       const n = Number(v);
-      return isFinite(n) && n > 0 && n <= 130 ? n : null;
+      if (!isFinite(n) || n <= 0) return null;
+      if (n > MAX_VELO_MPH) tooFast ??= String(v);
+      return n;
     });
     if (arr.some((v) => v != null)) throws[k] = arr;
     if (scoredBoxes(arr).some((v) => v != null)) hasHundred = true;
   }
+  // The whole save is refused. Blanking the one box and saving the rest would
+  // lose a throw without anyone being told.
+  if (tooFast !== null) return { ok: false, error: limitError([{ raw: tooFast }])! };
   if (!hasHundred) return { ok: false, error: "at least one 100% throw is required" };
 
   return { ok: true, value: { type, date, notes, throws } };

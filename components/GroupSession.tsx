@@ -8,6 +8,8 @@ import {
   num,
   todayISO,
   throwsFromDraft,
+  limitError,
+  overLimit,
   BOX_INDEXES,
 } from "@/lib/velo";
 import { fetcher, api, ApiError } from "@/lib/fetcher";
@@ -138,14 +140,31 @@ export default function GroupSession({
    * The summary is built from the same drafts the post will use: the active
    * athlete's in-memory draft, everyone else's stored one.
    */
+  /** Numbers over the ceiling in these athletes' drafts, as one message naming them. */
+  function tooFastFor(who: { id: string; name: string }[]) {
+    const slots = cfg.slots.map((s) => s.key);
+    return limitError(
+      who.flatMap((m) => {
+        const d = m.id === activeId ? draft : loadDraft(m.id, tracker);
+        return overLimit(d.throws, slots).map((raw) => ({ name: m.name, raw }));
+      }),
+    );
+  }
+
   function requestSaveOne() {
     if (!activeId) return;
+    const tooFast = tooFastFor(members.filter((m) => m.id === activeId));
+    if (tooFast) {
+      setSaveError(tooFast);
+      return;
+    }
     const summary = summarizeDraft(draft, tracker);
     if (!summary) {
       setSaveError("Enter at least one 100% throw (boxes 1-4) before saving.");
       return;
     }
     const name = members.find((m) => m.id === activeId)?.name ?? "";
+    setSaveError(null);
     setPending({
       kind: "one",
       title: sessionTitle(name, summary.editing),
@@ -155,6 +174,12 @@ export default function GroupSession({
   }
 
   function requestSaveAll() {
+    // One bad number holds back the whole group, so nobody is left half saved.
+    const tooFast = tooFastFor(members);
+    if (tooFast) {
+      setSaveError(tooFast);
+      return;
+    }
     const rows = members.flatMap((m) => {
       const d = m.id === activeId ? draft : loadDraft(m.id, tracker);
       const summary = summarizeDraft(d, tracker);
@@ -166,6 +191,7 @@ export default function GroupSession({
       );
       return;
     }
+    setSaveError(null);
     setPending({
       kind: "all",
       title: groupTitle(rows.length),

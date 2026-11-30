@@ -292,3 +292,50 @@ test("the summary reads the draft on screen, not whatever storage holds", () => 
     within(confirmBox("Save Jake Bell's session?")!).queryByText(`Mound · ${fmtDate("2026-10-12")} · best 100% throw 91 mph`) !== null,
   );
 });
+
+/* ---- A missed decimal must not be saved, or silently lost ---- */
+
+const alertText = () => screen.queryByRole("alert")?.textContent ?? "";
+const typeInto = (index: number, value: string) =>
+  fireEvent.change(cells()[index], { target: { value } });
+
+test("a number over 120 stops the save and says which one", async () => {
+  const api = mockApi();
+  try {
+    put({ m5: ["", "91", "839", "", ""] });
+    openEntry();
+    press("Save session");
+    await settle();
+    assert.ok(anyConfirm() === null, "no summary is offered");
+    assert.equal(api.calls.length, 0);
+    assert.equal(alertText(), "839 is over 120 mph. Did you mean 83.9? Fix it before saving.");
+    assert.equal(loadDraft("a1", "mound").throws.m5?.[2], "839", "the typing is kept to be corrected");
+  } finally {
+    api.restore();
+  }
+});
+
+test("when the only throw is over 120 the message is about that, not a missing throw", () => {
+  put(HIT("839"));
+  openEntry();
+  press("Save session");
+  assert.match(alertText(), /^839 is over 120 mph/);
+});
+
+test("fixing the number clears the message and lets the save go ahead", async () => {
+  const api = mockApi();
+  try {
+    put(HIT("839"));
+    openEntry();
+    press("Save session");
+    typeInto(1, "83.9");
+    press("Save session");
+    assert.ok(anyConfirm() !== null);
+    assert.ok(screen.queryByRole("alert") === null, "the old complaint is gone");
+    await pressInside(anyConfirm()!, "Save");
+    assert.equal(api.calls.length, 1);
+    assert.deepEqual((api.calls[0].body.throws as Record<string, unknown>).m5, [null, 83.9, null, null, null]);
+  } finally {
+    api.restore();
+  }
+});

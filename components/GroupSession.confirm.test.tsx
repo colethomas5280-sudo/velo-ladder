@@ -532,3 +532,56 @@ test("when the first athlete fails nothing is marked saved and the message is th
     api.restore();
   }
 });
+
+/* ---- A missed decimal must not be saved, or silently lost ---- */
+
+const warning = () => screen.queryByRole("alert")?.textContent ?? "";
+
+test("Save all is stopped by one athlete's number over 120, and names them", async () => {
+  const api = mockApi();
+  try {
+    put("a", HIT("91"));
+    put("b", HIT("839"));
+    open();
+    press("Save all 3");
+    await settle();
+    assert.ok(anyConfirm() === null, "no summary is offered");
+    assert.equal(api.calls.length, 0, "not even the athletes whose numbers are fine");
+    assert.equal(warning(), "Cooper Hale: 839 is over 120 mph. Did you mean 83.9? Fix it before saving.");
+  } finally {
+    api.restore();
+  }
+});
+
+test("Save all names every athlete with a number over 120", () => {
+  put("a", HIT("925"));
+  put("b", HIT("839"));
+  open();
+  press("Save all 3");
+  assert.match(warning(), /Jake Bell: 925 is over 120 mph/);
+  assert.match(warning(), /Cooper Hale: 839 is over 120 mph/);
+  assert.match(warning(), /Fix them before saving\.$/);
+});
+
+test("saving only this athlete is stopped by their own number over 120", async () => {
+  const api = mockApi();
+  try {
+    put("a", HIT("839"));
+    open();
+    press("Save Jake only");
+    await settle();
+    assert.ok(anyConfirm() === null);
+    assert.equal(api.calls.length, 0);
+    assert.equal(warning(), "Jake Bell: 839 is over 120 mph. Did you mean 83.9? Fix it before saving.");
+  } finally {
+    api.restore();
+  }
+});
+
+test("saving only this athlete is not held up by someone else's typo", () => {
+  put("a", HIT("91"));
+  put("b", HIT("839"));
+  open();
+  press("Save Jake only");
+  assert.ok(anyConfirm() !== null);
+});

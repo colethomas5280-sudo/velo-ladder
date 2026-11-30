@@ -7,7 +7,9 @@ import {
   prWithDate,
   lastBest,
   sessionsOfType,
-  num,
+  overLimit,
+  overLimitMessage,
+  throwValue,
   mean,
   fmt,
   fmtDate,
@@ -62,11 +64,15 @@ export default function EntryForm({
     setDraft({ ...draft, throws: { ...draft.throws, [key]: arr } });
   };
 
+  // Said as it is typed, once per number. Typing is never blocked: refusing the
+  // last digit of 839 would leave a believable 83 behind.
+  const tooFast = [...new Set(overLimit(draft.throws, cfg.slots.map((s) => s.key)))];
+
   const sessionTop = (() => {
     const tops: number[] = [];
     for (const sl of cfg.slots) {
       const t = draft.throws[sl.key] || [];
-      const h = BOX_INDEXES.slice(1).map((i) => num(t[i])).filter((v): v is number => !!v);
+      const h = BOX_INDEXES.slice(1).map((i) => throwValue(t[i])).filter((v): v is number => !!v);
       if (h.length) tops.push(Math.max(...h));
     }
     return tops.length ? Math.max(...tops) : null;
@@ -93,7 +99,7 @@ export default function EntryForm({
           const grp = groupOf(cfg, sl.key);
           const pr = prWithDate(ss, grp.keys);
           const last = lastBest(ss, grp.keys, draft.editingId);
-          const h = BOX_INDEXES.slice(1).map((i) => num(t[i])).filter((v): v is number => !!v);
+          const h = BOX_INDEXES.slice(1).map((i) => throwValue(t[i])).filter((v): v is number => !!v);
           const liveMax = h.length ? Math.max(...h) : null;
           const beat = pr != null && liveMax != null && liveMax > pr.value;
           return (
@@ -112,6 +118,7 @@ export default function EntryForm({
                     placeholder="·"
                     disabled={readOnly}
                     value={t[i] ?? ""}
+                    aria-invalid={overLimit({ box: [t[i] ?? ""] }, ["box"]).length ? true : undefined}
                     onChange={(e) => setCell(sl.key, i, e.target.value)}
                   />
                 </div>
@@ -143,6 +150,14 @@ export default function EntryForm({
             </div>
           );
         })}
+      </div>
+
+      <div aria-live="polite">
+        {tooFast.map((raw) => (
+          <p className="form-error" key={raw}>
+            {overLimitMessage(raw)}
+          </p>
+        ))}
       </div>
 
       <p className="legend">

@@ -448,6 +448,11 @@ select {
 .throw input::placeholder {
   color: var(--ink-faint);
 }
+/* A number over the velocity ceiling, usually a missed decimal. */
+.throw input[aria-invalid="true"] {
+  border: 1px solid var(--bad);
+  color: var(--bad);
+}
 /* Last stacked over PR — keeps the lane narrow enough that a full ladder
    fits without scrolling sideways. */
 .lane-rec {

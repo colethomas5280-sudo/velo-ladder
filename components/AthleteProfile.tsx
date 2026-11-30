@@ -15,6 +15,8 @@ import {
   gid,
   todayISO,
   throwsFromDraft,
+  limitError,
+  overLimit,
   sessionsToCsv,
   BOX_INDEXES,
 } from "@/lib/velo";
@@ -142,11 +144,20 @@ export default function AthleteProfile({ athleteId }: { athleteId: string }) {
 
   /** The Save button only ASKS: same check as the save, then the summary. */
   function requestSave() {
+    // Before the "no 100% throw" check, so a lone 839 is explained as a typo.
+    const tooFast = limitError(
+      overLimit(draft.throws, cfg.slots.map((s) => s.key)).map((raw) => ({ raw })),
+    );
+    if (tooFast) {
+      setSaveError(tooFast);
+      return;
+    }
     const summary = summarizeDraft(draft, tracker);
     if (!summary) {
       setSaveError(NO_HUNDRED);
       return;
     }
+    setSaveError(null);
     setPending({
       title: sessionTitle(athlete?.name ?? "", summary.editing),
       line: sessionLine(summary),
