@@ -42,6 +42,9 @@ export default function GroupEntryModal({
 }) {
   const [leaving, setLeaving] = useState(false);
   const confirmOpen = leaving || !!overlay;
+  // Whose numbers these are, in full, so two athletes with one first name
+  // can never be mixed up.
+  const activeName = tabs.find((t) => t.id === activeId)?.name;
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -102,7 +105,14 @@ export default function GroupEntryModal({
             ))}
           </div>
 
-          <div className="modal-body">{children}</div>
+          <div className="modal-body">
+            {activeName && (
+              <div className="group-test-name" role="heading" aria-level={3}>
+                {activeName}
+              </div>
+            )}
+            {children}
+          </div>
         </div>
       </div>
       {leaving && (

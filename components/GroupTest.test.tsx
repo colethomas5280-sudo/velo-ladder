@@ -163,9 +163,9 @@ const ownSave = (id: string, label = "Save screen") =>
 const tick = (id: string, key = FLAW) =>
   fireEvent.click(panel(id).querySelector(`input[name="flaw:${key}"]`)!);
 
-test("tabs show the picked athletes' first names in the order given, and only the active form is visible", async () => {
+test("tabs show the picked athletes' full names in the order given, and only the active form is visible", async () => {
   group();
-  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex", "Blake"]);
+  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex Adams", "Blake Brown"]);
   assert.ok(tab("Alex").classList.contains("on"));
   assert.ok(tab("Blake").classList.contains("on") === false);
   assert.equal(panel("a").hidden, false);
@@ -180,7 +180,7 @@ test("tabs show the picked athletes' first names in the order given, and only th
 
 test("tabs follow the order of ids and leave out people who were not picked", () => {
   group({ ids: ["b", "a"] });
-  assert.deepEqual(tabs().map((t) => t.textContent), ["Blake", "Alex"]);
+  assert.deepEqual(tabs().map((t) => t.textContent), ["Blake Brown", "Alex Adams"]);
   assert.ok(tab("Blake").classList.contains("on"), "the first picked athlete is active");
   assert.ok(tabs().every((t) => !t.textContent!.startsWith("Casey")));
 });
@@ -207,13 +207,13 @@ test("a dot appears once answers exist and is replaced by a tick after that athl
   const api = mockApi();
   try {
     group();
-    assert.equal(tabText("Alex"), "Alex");
+    assert.equal(tabText("Alex"), "Alex Adams");
     markRestNormal("a");
-    await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
-    assert.equal(tabText("Blake"), "Blake");
+    await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
+    assert.equal(tabText("Blake"), "Blake Brown");
 
     await click(ownSave("a"));
-    await waitFor(() => assert.equal(tabText("Alex"), "Alex ✓"));
+    await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ✓"));
     assert.ok(!tabText("Alex").includes("●"));
   } finally {
     api.restore();
@@ -226,11 +226,11 @@ test("a saved athlete who answers again goes back to a dot", async () => {
     group();
     markRestNormal("a");
     await click(ownSave("a"));
-    await waitFor(() => assert.equal(tabText("Alex"), "Alex ✓"));
+    await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ✓"));
     fireEvent.change(panel("a").querySelector<HTMLTextAreaElement>("textarea")!, {
       target: { value: "stiff again" },
     });
-    await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+    await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   } finally {
     api.restore();
   }
@@ -280,9 +280,9 @@ test("Save all posts for each athlete with answers, none for one without, and co
     await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (0)"));
     assert.equal(saveAllButton().disabled, true);
     assert.ok(screen.queryByText("Saved 2 screens") !== null, "summary toast");
-    assert.equal(tabText("Alex"), "Alex ✓");
-    assert.equal(tabText("Blake"), "Blake ✓");
-    assert.equal(tabText("Casey"), "Casey");
+    assert.equal(tabText("Alex"), "Alex Adams ✓");
+    assert.equal(tabText("Blake"), "Blake Brown ✓");
+    assert.equal(tabText("Casey"), "Casey Cole");
   } finally {
     api.restore();
   }
@@ -328,8 +328,8 @@ test("a failing save does not stop Save all: the other saves, the failing athlet
       "/api/athletes/a/screens",
       "/api/athletes/b/screens",
     ]);
-    assert.equal(tabText("Alex"), "Alex ●");
-    assert.equal(tabText("Blake"), "Blake ✓");
+    assert.equal(tabText("Alex"), "Alex Adams ●");
+    assert.equal(tabText("Blake"), "Blake Brown ✓");
     assert.ok(inPanel("a").queryByRole("alert", { hidden: true }) !== null, "A shows its error");
     assert.ok(inPanel("b").queryByRole("alert", { hidden: true }) === null);
     assert.ok(loadTestDraft("screen", "a") !== null, "A's answers survive");
@@ -347,8 +347,8 @@ test("a draft saved before a reload shows its dot at once, restores the answers 
   group();
   // Never visited: only A is on screen.
   assert.ok(tab("Blake").classList.contains("on") === false);
-  await waitFor(() => assert.equal(tabText("Blake"), "Blake ●"));
-  assert.equal(tabText("Alex"), "Alex");
+  await waitFor(() => assert.equal(tabText("Blake"), "Blake Brown ●"));
+  assert.equal(tabText("Alex"), "Alex Adams");
   await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (1)"));
   assert.equal(panel("b").hidden, true);
 
@@ -404,7 +404,7 @@ test("a draft dated on a day that already holds a record edits that record", asy
   assert.equal(date.value, "2026-09-16");
   assert.equal(date.disabled, true, "the date identifies the record being edited");
   assert.ok(inPanel("b").queryByRole("button", { name: "Update screen" }) !== null);
-  assert.equal(tabText("Blake"), "Blake ●", "the added note is unsaved");
+  assert.equal(tabText("Blake"), "Blake Brown ●", "the added note is unsaved");
 });
 
 test("a draft is removed once its athlete saves", async () => {
@@ -428,7 +428,7 @@ test("an athlete with a record from today opens on it, clean", async () => {
   assert.ok(inPanel("a").queryByRole("button", { name: "Update screen" }) !== null);
   assert.equal(panel("a").querySelector<HTMLTextAreaElement>("textarea")!.value, "kept");
   await settle();
-  assert.equal(tabText("Alex"), "Alex");
+  assert.equal(tabText("Alex"), "Alex Adams");
   assert.equal(saveAllButton().textContent, "Save all (0)");
   assert.equal(saveAllButton().disabled, true);
 });
@@ -499,7 +499,7 @@ test("a refresh that fails does not undo a save that worked", async () => {
     await click(ownSave("a"));
     // The refresh GET goes to the real fetch, which rejects on a relative URL.
     await waitFor(() => assert.equal(saved, 1));
-    assert.equal(tabText("Alex"), "Alex ✓");
+    assert.equal(tabText("Alex"), "Alex Adams ✓");
   } finally {
     api.restore();
   }
@@ -565,7 +565,7 @@ test("the refresh after a save does not reset the form the coach is typing in", 
     const answered = progress("a");
     await click(ownSave("a"));
     await waitFor(() => assert.equal(api.posts.length, 1));
-    await waitFor(() => assert.equal(tabText("Alex"), "Alex ✓"));
+    await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ✓"));
     typeNotes("a", "added after saving");
 
     // The refresh now returns the record that was just saved, which changes `data`.
@@ -574,7 +574,7 @@ test("the refresh after a save does not reset the form the coach is typing in", 
     assert.equal(notesBox("a").value, "added after saving");
     assert.equal(progress("a"), answered);
     assert.ok(inPanel("a").queryByRole("button", { name: "Update screen" }) !== null);
-    assert.equal(tabText("Alex"), "Alex ●", "the new note is unsaved");
+    assert.equal(tabText("Alex"), "Alex Adams ●", "the new note is unsaved");
   } finally {
     api.restore();
   }
@@ -615,23 +615,23 @@ test("an athlete with a stored draft shows a dot while their records are still l
   try {
     saveTestDraft("screen", "b", { date: TODAY, notes: "", data: fillNormal({}, [SCREEN_TESTS[0]]) });
     loadingGroup();
-    assert.equal(tabText("Blake"), "Blake ●");
-    assert.equal(tabText("Alex"), "Alex");
+    assert.equal(tabText("Blake"), "Blake Brown ●");
+    assert.equal(tabText("Alex"), "Alex Adams");
     assert.equal(saveAllButton().textContent, "Save all (0)");
 
     await api.reply("/api/athletes/b/screens", []);
     await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (1)"));
-    assert.equal(tabText("Blake"), "Blake ●");
+    assert.equal(tabText("Blake"), "Blake Brown ●");
   } finally {
     api.restore();
   }
 });
 
-test("athletes who share a first name get the last initial, distinct accessible names, a heading and aria-pressed", async () => {
+test("athletes who share a first name are told apart by their full names, with distinct accessible names, a heading and aria-pressed", async () => {
   const api = mockApi();
   try {
     group({ ids: ["j1", "j2"] });
-    assert.deepEqual(tabs().map((t) => t.textContent), ["Jake B.", "Jake S."]);
+    assert.deepEqual(tabs().map((t) => t.textContent), ["Jake Bell", "Jake Smith"]);
     assert.ok(screen.queryByRole("button", { name: "Jake Bell" }) !== null);
     assert.ok(screen.queryByRole("button", { name: "Jake Smith" }) !== null);
     const heading = () => document.querySelector(".group-test-name")!.textContent;
@@ -657,7 +657,7 @@ test("athletes who share a first name get the last initial, distinct accessible 
 test("the active athlete's full name is always shown above the form, even when first names are unique", async () => {
   group();
   assert.equal(document.querySelector(".group-test-name")!.textContent, "Alex Adams");
-  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex", "Blake"]);
+  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex Adams", "Blake Brown"]);
   await click(tab("Blake"));
   assert.equal(document.querySelector(".group-test-name")!.textContent, "Blake Brown");
 });
@@ -665,7 +665,7 @@ test("the active athlete's full name is always shown above the form, even when f
 test("the status glyphs are hidden from assistive tech because the label already says it", async () => {
   group();
   markRestNormal("a");
-  await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+  await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   assert.equal(tab("Alex").querySelector("[aria-hidden='true']")!.textContent!.trim(), "●");
 });
 
@@ -673,7 +673,7 @@ test("notes alone are not unsaved answers: no dot, nothing for Save all, no draf
   group();
   typeNotes("a", "just a note");
   await settle();
-  assert.equal(tabText("Alex"), "Alex");
+  assert.equal(tabText("Alex"), "Alex Adams");
   assert.equal(saveAllButton().textContent, "Save all (0)");
   assert.equal(saveAllButton().disabled, true);
   assert.equal(loadTestDraft("screen", "a"), null);
@@ -685,7 +685,7 @@ test("Pitching Inhibitors: a note on a clean assessment is not swept up by Save 
     group({ type: "delivery" });
     typeNotes("a", "filmed from the side");
     await settle();
-    assert.equal(tabText("Alex"), "Alex");
+    assert.equal(tabText("Alex"), "Alex Adams");
     assert.equal(saveAllButton().textContent, "Save all (0)");
     assert.equal(saveAllButton().disabled, true);
     assert.equal(api.calls.length, 0);
@@ -699,7 +699,7 @@ test("an athlete switched away from keeps writing their draft and keeps their do
   markRestNormal("a");
   await click(tab("Blake"));
   assert.equal(panel("a").hidden, true);
-  assert.equal(tabText("Alex"), "Alex ●");
+  assert.equal(tabText("Alex"), "Alex Adams ●");
   assert.ok(loadTestDraft("screen", "a") !== null, "the hidden athlete's draft is stored");
   fireEvent.change(panel("a").querySelector<HTMLTextAreaElement>("textarea")!, { target: { value: "typed while hidden" } });
   await waitFor(() => assert.equal(loadTestDraft("screen", "a")!.notes, "typed while hidden"));
@@ -707,7 +707,7 @@ test("an athlete switched away from keeps writing their draft and keeps their do
 
 test("repeated ids make one tab, and ids with no matching person are skipped", () => {
   group({ ids: ["a", "a", "zz", "b"] });
-  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex", "Blake"]);
+  assert.deepEqual(tabs().map((t) => t.textContent), ["Alex Adams", "Blake Brown"]);
   assert.equal(document.querySelectorAll("[data-athlete]").length, 1);
 });
 
@@ -716,7 +716,7 @@ test("when the first athlete vanishes the next one becomes active and visible", 
   assert.equal(panel("a").hidden, false);
   r.rerender(element({ ids: ["a", "b"], people: PEOPLE.filter((p) => p.id !== "a") }));
   await settle();
-  assert.deepEqual(tabs().map((t) => t.textContent), ["Blake"]);
+  assert.deepEqual(tabs().map((t) => t.textContent), ["Blake Brown"]);
   assert.ok(tab("Blake").classList.contains("on"));
   assert.ok(panel("b") !== null && panel("b").hidden === false, "B's panel is on screen");
   assert.equal(document.querySelector(".group-test-name")!.textContent, "Blake Brown");
@@ -813,7 +813,7 @@ test("a leftover group draft does not come back over a screen saved on the athle
     const rec = { id: "s1", athleteId: "a", date: D, results: full, notes: "" } as unknown as MovementScreen;
     group({ ids: ["a"], screens: { a: [rec] } });
     await settle();
-    assert.equal(tabText("Alex"), "Alex", "no dot from a stale draft");
+    assert.equal(tabText("Alex"), "Alex Adams", "no dot from a stale draft");
     assert.equal(saveAllButton().textContent, "Save all (0)");
     assert.ok(inPanel("a").queryByRole("button", { name: "Update screen" }) !== null);
     assert.equal(
@@ -829,8 +829,8 @@ test("a leftover group draft does not come back over a screen saved on the athle
 test("Pitching Inhibitors: a stored draft restores with its dot, count and ticked flaw", async () => {
   saveTestDraft("delivery", "b", { date: TODAY, notes: "", data: { [FLAW]: true } });
   group({ type: "delivery" });
-  await waitFor(() => assert.equal(tabText("Blake"), "Blake ●"));
-  assert.equal(tabText("Alex"), "Alex");
+  await waitFor(() => assert.equal(tabText("Blake"), "Blake Brown ●"));
+  assert.equal(tabText("Alex"), "Alex Adams");
   await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (1)"));
   await click(tab("Blake"));
   const box = panel("b").querySelector<HTMLInputElement>(`input[name="flaw:${FLAW}"]`)!;
@@ -843,12 +843,12 @@ test("a screen answered in the real form comes back after the whole group test i
   markRestNormal("a");
   const answered = progress("a");
   assert.ok(!answered.startsWith("0 of "), answered);
-  await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+  await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   await waitFor(() => assert.ok(loadTestDraft("screen", "a") !== null));
   cleanup();
 
   group();
-  await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+  await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (1)"));
   assert.equal(progress("a"), answered);
 });
@@ -856,12 +856,12 @@ test("a screen answered in the real form comes back after the whole group test i
 test("a Pitching Inhibitors mark made in the real form comes back after the group test is closed and reopened", async () => {
   group({ type: "delivery" });
   tick("a");
-  await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+  await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   await waitFor(() => assert.ok(loadTestDraft("delivery", "a") !== null));
   cleanup();
 
   group({ type: "delivery" });
-  await waitFor(() => assert.equal(tabText("Alex"), "Alex ●"));
+  await waitFor(() => assert.equal(tabText("Alex"), "Alex Adams ●"));
   await waitFor(() => assert.equal(saveAllButton().textContent, "Save all (1)"));
   assert.equal(
     panel("a").querySelector<HTMLInputElement>(`input[name="flaw:${FLAW}"]`)!.checked,

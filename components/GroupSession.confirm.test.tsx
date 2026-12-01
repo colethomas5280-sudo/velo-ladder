@@ -251,7 +251,7 @@ test("Save <name> only: the title, the line and the buttons", () => {
   put("a", HIT("91.04", "99"));
   put("b", HIT("88"));
   open();
-  press("Save Jake only");
+  press("Save Jake Bell only");
   const box = confirmBox("Save Jake Bell's session?")!;
   assert.ok(box !== null);
   assert.ok(within(box).queryByText(`Mound · ${D} · best 100% throw 91 mph`) !== null);
@@ -266,7 +266,7 @@ test("Save <name> only sends nothing until confirmed, then posts one athlete", a
     put("a", HIT("91"));
     put("b", HIT("88"));
     open();
-    press("Save Jake only");
+    press("Save Jake Bell only");
     await settle();
     assert.equal(api.calls.length, 0);
     await pressInside(confirmBox("Save Jake Bell's session?")!, "Save");
@@ -283,7 +283,7 @@ test("Keep editing on a single save changes nothing", async () => {
   try {
     put("a", HIT("91"));
     open();
-    press("Save Jake only");
+    press("Save Jake Bell only");
     press("Keep editing");
     await settle();
     assert.equal(api.calls.length, 0);
@@ -298,7 +298,7 @@ test("a pull-down session says so", () => {
   window.localStorage.setItem("veloladder:tracker", "pulldown");
   put("a", { p1: ["", "97", "", "", ""] }, { tracker: "pulldown" });
   open();
-  press("Save Jake only");
+  press("Save Jake Bell only");
   assert.ok(within(confirmBox("Save Jake Bell's session?")!).queryByText(`Pull-Down · ${D} · best 100% throw 97 mph`) !== null);
 });
 
@@ -325,7 +325,7 @@ test("a single save with no 100% throw shows the existing message and no confirm
   try {
     put("a", { m5: ["90", "", "", "", ""] });
     open();
-    press("Save Jake only");
+    press("Save Jake Bell only");
     await settle();
     assert.equal(screen.getByRole("alert").textContent, "Enter at least one 100% throw (boxes 1-4) before saving.");
     assert.ok(anyConfirm() === null);
@@ -375,7 +375,7 @@ test("a failed save closes the confirm, shows the error in the pop-up and keeps 
   try {
     put("a", HIT("91", "80"));
     open();
-    press("Save Jake only");
+    press("Save Jake Bell only");
     await pressInside(confirmBox("Save Jake Bell's session?")!, "Save");
     assert.ok(anyConfirm() === null);
     assert.equal(screen.getByRole("alert").textContent, "Couldn't save (500): nope");
@@ -436,7 +436,7 @@ test("a single save also reads the draft on screen, not whatever storage holds",
   put("a", HIT("91"), { date: "2026-10-12" });
   open();
   put("a", HIT("50"), { date: "2026-09-01" });
-  press("Save Jake only");
+  press("Save Jake Bell only");
   assert.ok(
     within(confirmBox("Save Jake Bell's session?")!).queryByText(`Mound · ${fmtDate("2026-10-12")} · best 100% throw 91 mph`) !== null,
   );
@@ -568,7 +568,7 @@ test("saving only this athlete is stopped by their own number over 120", async (
   try {
     put("a", HIT("839"));
     open();
-    press("Save Jake only");
+    press("Save Jake Bell only");
     await settle();
     assert.ok(anyConfirm() === null);
     assert.equal(api.calls.length, 0);
@@ -582,6 +582,6 @@ test("saving only this athlete is not held up by someone else's typo", () => {
   put("a", HIT("91"));
   put("b", HIT("839"));
   open();
-  press("Save Jake only");
+  press("Save Jake Bell only");
   assert.ok(anyConfirm() !== null);
 });

@@ -293,7 +293,7 @@ export default function GroupSession({
     setDraftState(emptyDraft());
   }
 
-  const activeName = members.find((m) => m.id === activeId)?.name.split(" ")[0];
+  const activeName = members.find((m) => m.id === activeId)?.name.trim();
 
   return (
     <GroupEntryModal
@@ -329,7 +329,7 @@ export default function GroupSession({
       }
       tabs={members.map((m) => ({
         id: m.id,
-        name: m.name.split(" ")[0],
+        name: m.name.trim(),
         status: memberStatus(m.id),
       }))}
     >

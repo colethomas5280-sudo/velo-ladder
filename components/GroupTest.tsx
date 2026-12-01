@@ -154,26 +154,9 @@ export default function GroupTest({
     if (firstFailed) pick(firstFailed);
   }
 
-  // Tab text: first names, plus the last initial when two picked athletes
-  // share one (and the full name if even that is not enough).
-  const firstOf = (n: string) => n.trim().split(/\s+/)[0];
-  const labelFor = new Map<string, string>();
-  for (const m of members) {
-    const clash = members.filter(
-      (o) => firstOf(o.name).toLowerCase() === firstOf(m.name).toLowerCase(),
-    );
-    let label = firstOf(m.name);
-    if (clash.length > 1) {
-      const words = m.name.trim().split(/\s+/);
-      const initial = words.length > 1 ? words[words.length - 1][0] : "";
-      label = initial ? `${label} ${initial.toUpperCase()}.` : m.name.trim();
-    }
-    labelFor.set(m.id, label);
-  }
-  for (const m of members) {
-    const same = members.filter((o) => labelFor.get(o.id) === labelFor.get(m.id));
-    if (same.length > 1) labelFor.set(m.id, m.name.trim());
-  }
+  // Tab text: the full name, so two athletes who share a first name can
+  // never be mistaken for each other.
+  const labelFor = new Map<string, string>(members.map((m) => [m.id, m.name.trim()]));
   const active = members.find((m) => m.id === activeId);
 
   return (

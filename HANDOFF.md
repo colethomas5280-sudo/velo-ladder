@@ -895,6 +895,15 @@ database user owns. **Keep it last:** a table created below it would arrive unlo
 - **Stored sessions are read as before.** An older value between 121 and 130 still shows
   and still counts; editing that session asks for it to be fixed first.
 
+## Full names in group sheets
+
+Both group screens (velocity `GroupSession`, tests `GroupTest`) put the **full name** on
+every tab, and show the active athlete's full name as a heading above the form
+(`.group-test-name`). The velocity sheet's heading comes from `GroupEntryModal`, taken from
+the active tab. "Save Jake Bell only" uses the full name too. Before this the tabs said
+"Jake" (velocity) or "Jake B." (tests), so two athletes sharing a first name could be
+mixed up. The tab strip wraps, so long names are fine.
+
 ## Local development
 
 Node is installed via **nvm** (`~/.nvm`, Node v24). If `node` isn't found, run:
