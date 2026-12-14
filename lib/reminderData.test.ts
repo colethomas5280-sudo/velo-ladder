@@ -52,6 +52,22 @@ test("the switch starts off and a coach can flip it both ways", async () => {
   assert.equal((await data.getAthlete(id))!.dailyReminder, false);
 });
 
+test("celebrate weight gain starts on, and only a coach can change it", async () => {
+  signedInAs = "coach@r.test";
+  assert.equal((await data.getAthlete(id))!.celebrateWeightGain, true);
+  await patch({ celebrateWeightGain: false });
+  assert.equal((await data.getAthlete(id))!.celebrateWeightGain, false);
+
+  signedInAs = "sam@r.test";
+  const res = await patch({ celebrateWeightGain: true });
+  assert.equal(res.status, 200, "ignored, like any field they cannot edit");
+  assert.equal((await data.getAthlete(id))!.celebrateWeightGain, false);
+  assert.equal("celebrateWeightGain" in (await res.json()), false, "not sent back to them");
+
+  signedInAs = "coach@r.test";
+  await patch({ celebrateWeightGain: true });
+});
+
 test("an athlete cannot flip their own switch through the app", async () => {
   signedInAs = "sam@r.test";
   const res = await patch({ dailyReminder: true });

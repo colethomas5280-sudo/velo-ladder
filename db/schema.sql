@@ -1,4 +1,4 @@
--- Generated from lib/schema.ts (SCHEMA_VERSION 32). Do not edit by hand.
+-- Generated from lib/schema.ts (SCHEMA_VERSION 33). Do not edit by hand.
 -- Applied by GET /api/setup?key=SETUP_KEY
 
 CREATE TABLE IF NOT EXISTS athletes (
@@ -774,6 +774,49 @@ CREATE TABLE IF NOT EXISTS coach_digests (
   sent_on    date PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- v33: progress reports and congratulations.
+--
+-- celebrate_weight_gain is the coach's per-athlete switch, on until unticked.
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS celebrate_weight_gain boolean NOT NULL DEFAULT true;
+
+-- The day this arrived. Only improvements from then on count as wins. The first
+-- setup run writes it and no later run moves it.
+CREATE TABLE IF NOT EXISTS progress_launch (
+  one         boolean PRIMARY KEY DEFAULT true CHECK (one),
+  launched_on date NOT NULL
+);
+INSERT INTO progress_launch (launched_on)
+VALUES ((now() AT TIME ZONE 'America/Denver')::date)
+ON CONFLICT (one) DO NOTHING;
+
+-- What the coach has sent or skipped, so it is never offered again. Pending
+-- wins are not stored: they are worked out from the data each time.
+CREATE TABLE IF NOT EXISTS progress_marks (
+  id         bigserial PRIMARY KEY,
+  athlete_id text NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  metric     text NOT NULL,
+  value      numeric NOT NULL,
+  status     text NOT NULL CHECK (status IN ('sent','skipped')),
+  line       text NOT NULL,
+  won_on     date NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (athlete_id, metric, value)
+);
+
+-- One row per progress email, for the daily limit. A month is sent or skipped once.
+CREATE TABLE IF NOT EXISTS progress_sends (
+  id         bigserial PRIMARY KEY,
+  athlete_id text NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('wins','monthly')),
+  period     text NOT NULL,
+  sent_on    date NOT NULL,
+  status     text NOT NULL DEFAULT 'claimed' CHECK (status IN ('claimed','sent','skipped')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS progress_sends_sent_on_idx ON progress_sends(sent_on);
+CREATE UNIQUE INDEX IF NOT EXISTS progress_sends_month_idx
+  ON progress_sends(athlete_id, period) WHERE kind = 'monthly';
 
 -- v30: lock every table against Supabase's web API. KEEP THIS BLOCK LAST.
 --

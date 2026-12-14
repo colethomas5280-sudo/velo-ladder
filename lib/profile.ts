@@ -158,14 +158,18 @@ export function joinName(first: string, last: string): string {
  * blanking it — a null `coachNotes` in a payload still tells an athlete
  * the field exists.
  */
+/** Coach-only athlete values that are not profile fields. */
+const COACH_ONLY_COLUMNS = ["celebrateWeightGain"];
+
 export function visibleProfile<T extends Record<string, unknown>>(
   athlete: T,
   isCoach: boolean,
 ): Partial<T> {
   if (isCoach) return { ...athlete };
-  const hidden = new Set(
-    PROFILE_FIELDS.filter((f) => !f.athleteCanSee).map((f) => f.key),
-  );
+  const hidden = new Set<string>([
+    ...PROFILE_FIELDS.filter((f) => !f.athleteCanSee).map((f) => f.key),
+    ...COACH_ONLY_COLUMNS,
+  ]);
   const out: Partial<T> = {};
   for (const [k, v] of Object.entries(athlete))
     if (!hidden.has(k)) (out as Record<string, unknown>)[k] = v;

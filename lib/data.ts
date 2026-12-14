@@ -34,6 +34,7 @@ function toAthlete(r: Record<string, unknown>): Athlete {
     hasInvite: !!r.invite_token,
     dailyReminder: !!r.daily_reminder,
     reminderOptOut: !!r.reminder_optout,
+    celebrateWeightGain: r.celebrate_weight_gain !== false,
     cnsThresholdPct: r.cns_threshold_pct == null ? null : Number(r.cns_threshold_pct),
     birthDate: r.birth_date ? isoDate(r.birth_date) : null,
     level: (r.level as string | null) ?? null,
@@ -188,6 +189,7 @@ export type AthletePatch = Partial<
   cnsThresholdPct?: number | null;
   dailyReminder?: boolean;
   reminderOptOut?: boolean;
+  celebrateWeightGain?: boolean;
 };
 
 export async function updateAthlete(
@@ -270,6 +272,8 @@ export async function updateAthlete(
     set("daily_reminder", patch.dailyReminder);
   if (patch.reminderOptOut !== undefined)
     set("reminder_optout", patch.reminderOptOut);
+  if (patch.celebrateWeightGain !== undefined)
+    set("celebrate_weight_gain", patch.celebrateWeightGain);
   if (patch.password) set("password_hash", await hashPassword(patch.password));
   /*
    * A reset link mailed to the old address, or issued before the coach chose a

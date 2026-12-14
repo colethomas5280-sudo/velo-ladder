@@ -58,6 +58,7 @@ export async function PATCH(
     cnsThresholdPct?: number | null;
     dailyReminder?: boolean;
     reminderOptOut?: boolean;
+    celebrateWeightGain?: boolean;
   } = {};
   if (isCoach && body.cnsThresholdPct !== undefined) {
     const raw = body.cnsThresholdPct;
@@ -72,6 +73,8 @@ export async function PATCH(
 
   if (isCoach && typeof body.dailyReminder === "boolean")
     extra.dailyReminder = body.dailyReminder;
+  if (isCoach && typeof body.celebrateWeightGain === "boolean")
+    extra.celebrateWeightGain = body.celebrateWeightGain;
   // Lifting only: opting out is the athlete's own act, through the stop link.
   if (isCoach && body.reminderOptOut === false) extra.reminderOptOut = false;
 

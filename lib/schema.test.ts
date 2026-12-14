@@ -197,6 +197,9 @@ test("the schema applies to an empty database", async () => {
     "lifts",
     "movement_screens",
     "password_reset_sends",
+    "progress_launch",
+    "progress_marks",
+    "progress_sends",
     "recipes",
     "recovery_entries",
     "reminder_runs",
@@ -831,4 +834,35 @@ test("v32 upgrades a v31 database: the coach's list gets its table, locked, and 
   await db.query("UPDATE athletes SET reminder_optout = true WHERE id = 'a1'");
   await applyAsProduction(db, SCHEMA_SQL);
   assert.equal((await read()).reminder_optout, true, "a later setup does not undo anyone's opt-out");
+});
+
+test("v33 upgrades a v32 database: the switch starts on, the launch day is written once, new tables are locked", async () => {
+  assert.ok(SCHEMA_VERSION >= 33, "a deploy without the progress tables must not report the current version");
+  const marker = SCHEMA_SQL.indexOf("-- v33:");
+  assert.ok(marker > -1, "could not find the v33 block");
+  const db = await freshDb();
+  await applyAsProduction(db, SCHEMA_SQL.slice(0, marker));
+  assert.ok(!(await tablesIn(db)).includes("progress_marks"), "the stand-in is pre-v33");
+  await db.query("INSERT INTO athletes (id, name) VALUES ('a1', 'Kept Athlete')");
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  const launch = async () =>
+    (await db.query("SELECT launched_on::text AS d FROM progress_launch")).rows as { d: string }[];
+  assert.equal((await launch()).length, 1);
+  await db.query("UPDATE progress_launch SET launched_on = '2026-01-05'");
+  await db.query("UPDATE athletes SET celebrate_weight_gain = false WHERE id = 'a1'");
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  assert.deepEqual(await launch(), [{ d: "2026-01-05" }], "a second setup does not move the launch day");
+  assert.deepEqual(
+    (await db.query("SELECT name, celebrate_weight_gain FROM athletes WHERE id = 'a1'")).rows,
+    [{ name: "Kept Athlete", celebrate_weight_gain: false }],
+  );
+  await db.query("INSERT INTO athletes (id, name) VALUES ('a2', 'New Athlete')");
+  assert.deepEqual(
+    (await db.query("SELECT celebrate_weight_gain FROM athletes WHERE id = 'a2'")).rows,
+    [{ celebrate_weight_gain: true }],
+    "on by default",
+  );
+  assert.deepEqual(await unlockedIn(db), []);
 });
