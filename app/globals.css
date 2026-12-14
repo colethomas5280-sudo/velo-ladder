@@ -1119,6 +1119,11 @@ table.roster-table {
 .roster-table input.roster-field[type="date"] {
   width: 150px;
 }
+.reminder-note {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
 .select-bar {
   position: fixed;
   left: 50%;

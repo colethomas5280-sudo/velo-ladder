@@ -50,9 +50,27 @@ export default function AthletesTable() {
     try {
       await api(`/api/athletes/${id}`, "PATCH", body);
       await mutate();
+      return true;
     } catch (e) {
       errMsg(e);
+      return false;
     }
+  };
+
+  // Shown at once, then re-read: a failed save puts the box back.
+  const setReminder = async (a: AthleteOverview, on: boolean) => {
+    const put = (value: boolean) =>
+      mutate(
+        (current) =>
+          (current ?? rows).map((r) =>
+            r.id === a.id ? { ...r, dailyReminder: value } : r,
+          ),
+        { revalidate: false },
+      );
+    put(on);
+    // Undone by hand too: with no connection the re-read fails as well.
+    if (!(await patch(a.id, { dailyReminder: on }))) await put(!on);
+    await mutate();
   };
 
   const archive = async (a: AthleteOverview) => {
@@ -192,6 +210,7 @@ export default function AthletesTable() {
                 <th>Level</th>
                 <th>Date of birth</th>
                 <th>Access</th>
+                <th>Daily reminder</th>
                 <th>Last session</th>
                 <th />
               </tr>
@@ -199,7 +218,7 @@ export default function AthletesTable() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={9} style={{ color: "var(--ink-dim)" }}>
+                  <td colSpan={10} style={{ color: "var(--ink-dim)" }}>
                     Loading…
                   </td>
                 </tr>
@@ -353,6 +372,19 @@ export default function AthletesTable() {
                       </select>
                     )}
                   </td>
+                  <td className="cell-reminder">
+                    <input
+                      type="checkbox"
+                      checked={a.dailyReminder}
+                      onChange={(e) => setReminder(a, e.target.checked)}
+                      aria-label={`${a.name} daily reminder`}
+                    />
+                    {!a.inviteEmail ? (
+                      <span className="reminder-note">no email</span>
+                    ) : !a.hasPassword ? (
+                      <span className="reminder-note">after sign-up</span>
+                    ) : null}
+                  </td>
                   <td className="mono">
                     {a.lastDate ? fmtDate(a.lastDate) : EMPTY}
                   </td>
@@ -385,7 +417,7 @@ export default function AthletesTable() {
               ))}
               {!isLoading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={9} style={{ color: "var(--ink-dim)" }}>
+                  <td colSpan={10} style={{ color: "var(--ink-dim)" }}>
                     No athletes match.
                   </td>
                 </tr>
