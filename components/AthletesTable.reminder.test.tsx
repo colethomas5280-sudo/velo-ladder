@@ -8,7 +8,7 @@ import AthletesTable from "./AthletesTable";
 
 const row = (over: { id: string } & Record<string, unknown>) => ({
   hand: "R", level: null, birthDate: null, phone: null, guardianPhone: null,
-  mound: 0, pulldown: 0, lastDate: null, missing: 0, hasInvite: false, dailyReminder: false, reminderOptOut: false, ...over,
+  mound: 0, pulldown: 0, lastDate: null, missing: 0, hasInvite: false, dailyReminder: false, reminderOptOut: false, celebrateWeightGain: true, ...over,
 });
 const ROWS = [
   row({ id: "a", name: "Sam One", inviteEmail: "a@x.test", hasPassword: true }),
@@ -234,5 +234,19 @@ test("unticking and ticking the switch again still shows the athlete as stopped"
   await settle();
   assert.ok(back("Sam One"));
   assert.deepEqual(calls, [{ dailyReminder: false }, { dailyReminder: true }]);
+  cleanup();
+});
+
+test("celebrate weight gain starts ticked, and unticking it saves", async () => {
+  const calls = show();
+  const gain = () => screen.getByRole("checkbox", { name: "Sam One celebrate weight gain" }) as HTMLInputElement;
+  assert.equal(gain().checked, true);
+  await act(async () => {
+    fireEvent.click(gain());
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  assert.deepEqual(calls, [{ url: "/api/athletes/a", body: { celebrateWeightGain: false } }]);
+  assert.equal(gain().checked, false);
+  assert.equal(box("Sam One").checked, false, "the reminder switch is left alone");
   cleanup();
 });

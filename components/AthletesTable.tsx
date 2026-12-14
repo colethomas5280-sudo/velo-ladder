@@ -81,12 +81,15 @@ export default function AthletesTable() {
   };
 
   // Shown at once, then re-read: a failed save puts the box back.
-  const setReminder = (a: AthleteOverview, on: boolean) =>
+  const setSwitch = (
+    a: AthleteOverview,
+    key: "dailyReminder" | "celebrateWeightGain",
+    on: boolean,
+  ) =>
     whileSaving(a.id, async () => {
-      put(a.id, { dailyReminder: on });
+      put(a.id, { [key]: on });
       // Undone by hand too: with no connection the re-read fails as well.
-      if (!(await patch(a.id, { dailyReminder: on })))
-        await put(a.id, { dailyReminder: !on });
+      if (!(await patch(a.id, { [key]: on }))) await put(a.id, { [key]: !on });
       await mutate();
     });
 
@@ -236,6 +239,7 @@ export default function AthletesTable() {
                 <th>Date of birth</th>
                 <th>Access</th>
                 <th>Daily reminder</th>
+                <th>Celebrate weight gain</th>
                 <th>Last session</th>
                 <th />
               </tr>
@@ -243,7 +247,7 @@ export default function AthletesTable() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={10} style={{ color: "var(--ink-dim)" }}>
+                  <td colSpan={11} style={{ color: "var(--ink-dim)" }}>
                     Loading…
                   </td>
                 </tr>
@@ -402,7 +406,7 @@ export default function AthletesTable() {
                       type="checkbox"
                       checked={a.dailyReminder}
                       disabled={saving.has(a.id)}
-                      onChange={(e) => setReminder(a, e.target.checked)}
+                      onChange={(e) => setSwitch(a, "dailyReminder", e.target.checked)}
                       aria-label={`${a.name} daily reminder`}
                     />
                     {!a.inviteEmail ? (
@@ -423,6 +427,15 @@ export default function AthletesTable() {
                         </button>
                       </>
                     )}
+                  </td>
+                  <td className="cell-reminder">
+                    <input
+                      type="checkbox"
+                      checked={a.celebrateWeightGain}
+                      disabled={saving.has(a.id)}
+                      onChange={(e) => setSwitch(a, "celebrateWeightGain", e.target.checked)}
+                      aria-label={`${a.name} celebrate weight gain`}
+                    />
                   </td>
                   <td className="mono">
                     {a.lastDate ? fmtDate(a.lastDate) : EMPTY}
@@ -456,7 +469,7 @@ export default function AthletesTable() {
               ))}
               {!isLoading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={10} style={{ color: "var(--ink-dim)" }}>
+                  <td colSpan={11} style={{ color: "var(--ink-dim)" }}>
                     No athletes match.
                   </td>
                 </tr>
