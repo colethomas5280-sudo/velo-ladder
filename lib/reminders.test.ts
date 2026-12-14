@@ -25,6 +25,8 @@ const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY);
 type Sent = { to: string[]; subject: string; text: string };
 let sent: Sent[] = [];
 let failFor = "";
+/** Runs once, while the next email is on its way: something changing mid-run. */
+let during: null | ((to: string) => Promise<unknown>) = null;
 
 let r: typeof import("@/lib/reminders");
 let sql: typeof import("@/lib/db").sql;
@@ -40,6 +42,9 @@ before(async () => {
     if (body.to[0] === failFor)
       return new Response(JSON.stringify({ message: "rejected" }), { status: 422 });
     sent.push(body);
+    const change = during;
+    during = null;
+    await change?.(body.to[0]);
     return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
   }) as typeof fetch;
 });
@@ -49,6 +54,7 @@ beforeEach(async () => {
   await sql`DELETE FROM reminder_runs`;
   sent = [];
   failFor = "";
+  during = null;
   process.env.RESEND_API_KEY = "re_test";
   process.env.EMAIL_FROM = "Velo Ladder <invites@example.test>";
 });
@@ -178,6 +184,17 @@ test("the cap holds across runs, unclaimed first, and counts who was left out", 
   assert.equal((await run({ cap: 2 })).sent, 0, "the day's allowance is used up");
 });
 
+test("only people who are due are counted as left out by the cap", async () => {
+  await switchedOn({ on: false });
+  await switchedOn({ claimed: false });
+  await switchedOn({ email: null });
+  await switchedOn({ archived: true });
+  const logged = await switchedOn();
+  await checkIn(logged.id, TODAY);
+  await switchedOn();
+  assert.equal((await run({ cap: 0 })).skipped, 1);
+});
+
 test("whoever was reminded least recently goes first", async () => {
   const first = await switchedOn();
   const second = await switchedOn();
@@ -218,4 +235,73 @@ test("the last run is what the homepage reads", async () => {
   const last = (await r.lastReminderRun())!;
   assert.equal(last.ranAt, NOW.toISOString());
   assert.deepEqual([last.sent, last.failed, last.skipped, last.failedNames], [1, 0, 0, []]);
+});
+
+/* What changes while the run is under way. */
+
+type Who = { id: string; email: string };
+
+/** Two due athletes; `change` hits whichever is not being mailed first. */
+async function midRun(make: () => Promise<Who>, change: (other: Who) => Promise<unknown>) {
+  const pair = [await make(), await make()];
+  let first!: Who;
+  let other!: Who;
+  during = async (to) => {
+    first = pair.find((p) => p.email === to)!;
+    other = pair.find((p) => p.email !== to)!;
+    await change(other);
+  };
+  const out = await run();
+  const claims = await sql`SELECT 1 FROM reminder_sends WHERE athlete_id = ${other.id}`;
+  return { out, first, other, claims: claims.length };
+}
+
+const moveEmail = (a: Who, to: string | null) =>
+  sql`UPDATE athletes SET invite_email = ${to} WHERE id = ${a.id}`;
+
+test("unclaimed: an address corrected mid-run is the one that gets the link", async () => {
+  const { first } = await midRun(() => pending(3), (o) => moveEmail(o, "right@r.test"));
+  assert.deepEqual(recipients(), [first.email, "right@r.test"].sort());
+});
+
+test("unclaimed: an address cleared mid-run gets nothing", async () => {
+  for (const gone of [null, ""]) {
+    await sql`DELETE FROM athletes`;
+    sent = [];
+    const { out, first, claims } = await midRun(() => pending(3), (o) => moveEmail(o, gone));
+    assert.deepEqual(recipients(), [first.email]);
+    assert.deepEqual([out.sent, out.failed, claims], [1, 0, 0]);
+  }
+});
+
+const DROPS_OUT: [string, (a: Who) => Promise<unknown>][] = [
+  ["archived", (a) => sql`UPDATE athletes SET archived = true WHERE id = ${a.id}`],
+  ["switched off", (a) => sql`UPDATE athletes SET daily_reminder = false WHERE id = ${a.id}`],
+  ["no longer claimed", (a) => sql`UPDATE athletes SET password_hash = NULL WHERE id = ${a.id}`],
+  ["checked in", (a) => checkIn(a.id, TODAY)],
+  ["left with no email", (a) => moveEmail(a, null)],
+  ["left with an empty email", (a) => moveEmail(a, "")],
+];
+for (const [what, change] of DROPS_OUT) {
+  test(`daily: an athlete ${what} mid-run is not emailed, and the claim is released`, async () => {
+    const { out, first, claims } = await midRun(() => switchedOn(), change);
+    assert.deepEqual(recipients(), [first.email]);
+    assert.deepEqual([out.sent, out.failed, out.skipped, claims], [1, 0, 0, 0]);
+  });
+}
+
+test("daily: an address corrected mid-run is the one that gets it", async () => {
+  const { first } = await midRun(() => switchedOn(), (o) => moveEmail(o, "right@r.test"));
+  assert.deepEqual(recipients(), [first.email, "right@r.test"].sort());
+});
+
+test("unclaimed: after a correction the new address gets a new link, not the old one", async () => {
+  const a = await pending(3);
+  const [before] = (await sql`SELECT invite_token FROM athletes WHERE id = ${a.id}`) as { invite_token: string }[];
+  const data = await import("@/lib/data");
+  await data.updateAthlete(a.id, { inviteEmail: "right@r.test" });
+  await run();
+  assert.deepEqual(recipients(), ["right@r.test"]);
+  assert.ok(!sent[0].text.includes(before.invite_token));
+  assert.equal(await data.getInvite(before.invite_token), null, "the old link is dead");
 });

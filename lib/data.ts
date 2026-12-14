@@ -277,6 +277,21 @@ export async function updateAthlete(
     set("reset_token_hash", null);
     set("reset_expires", null);
   }
+  /*
+   * A sign-up link sets the account's password, so one that went to a wrong
+   * address has to die when the address is corrected, or the reminders would
+   * keep it alive. Only when there was an address before: a texted link must
+   * survive one being added. Decided inside the UPDATE, where the columns still
+   * read as they were, so an invite made meanwhile cannot slip past.
+   */
+  if (patch.inviteEmail !== undefined) {
+    vals.push(patch.inviteEmail, randomToken());
+    cols.push(`invite_token = CASE
+      WHEN invite_token IS NOT NULL AND password_hash IS NULL
+        AND coalesce(invite_email, '') <> ''
+        AND lower(trim(invite_email)) IS DISTINCT FROM $${vals.length - 1}::text
+      THEN $${vals.length} ELSE invite_token END`);
+  }
 
   vals.push(id);
   const rows = (

@@ -39,7 +39,7 @@ type Job = {
 
 async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
   const rows = (await sql`
-    SELECT a.id, a.name, a.invite_email, a.invite_sent_at, a.invite_reminders
+    SELECT a.id, a.name, a.invite_sent_at, a.invite_reminders
     FROM athletes a
     WHERE a.archived = false AND a.password_hash IS NULL
       AND coalesce(a.invite_email, '') <> ''
@@ -47,7 +47,7 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
       AND NOT EXISTS (SELECT 1 FROM reminder_sends s
         WHERE s.athlete_id = a.id AND s.kind = 'unclaimed' AND s.sent_on = ${today}::date)
     ORDER BY a.invite_sent_at, a.id
-  `) as { id: string; name: string; invite_email: string; invite_sent_at: string | Date; invite_reminders: number }[];
+  `) as { id: string; name: string; invite_sent_at: string | Date; invite_reminders: number }[];
 
   return rows.flatMap((a): Job[] => {
     const stage = unclaimedStage(new Date(a.invite_sent_at), now);
@@ -58,15 +58,18 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
       kind: "unclaimed",
       send: async (origin) => {
         // Keep the link they already have alive; make a new one only if it died.
+        // The address is read back here, not from the list above: a coach may
+        // have corrected it since, and this link sets the account's password.
         const [link] = (await sql`
           UPDATE athletes
           SET invite_token = CASE WHEN invite_expires > now() THEN invite_token ELSE ${randomToken()} END,
               invite_expires = now() + ${`${INVITE_TTL_DAYS} days`}::interval
           WHERE id = ${a.id} AND archived = false AND password_hash IS NULL AND invite_token IS NOT NULL
-          RETURNING invite_token
-        `) as { invite_token: string }[];
+            AND coalesce(invite_email, '') <> ''
+          RETURNING invite_token, invite_email
+        `) as { invite_token: string; invite_email: string }[];
         if (!link) return null;
-        const res = await sendUnclaimedReminder(a.invite_email, a.name, `${origin}/join/${link.invite_token}`);
+        const res = await sendUnclaimedReminder(link.invite_email, a.name, `${origin}/join/${link.invite_token}`);
         // Keyed on the token so a new invite made meanwhile is not overwritten.
         if (res.sent)
           await sql`UPDATE athletes SET invite_reminders = ${stage}
@@ -79,7 +82,7 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
 
 async function dailyDue(today: string): Promise<Job[]> {
   const rows = (await sql`
-    SELECT a.id, a.name, a.invite_email FROM athletes a
+    SELECT a.id, a.name FROM athletes a
     WHERE a.archived = false AND a.daily_reminder
       AND a.password_hash IS NOT NULL AND coalesce(a.invite_email, '') <> ''
       AND NOT EXISTS (SELECT 1 FROM recovery_entries r
@@ -89,15 +92,25 @@ async function dailyDue(today: string): Promise<Job[]> {
     ORDER BY (SELECT max(s.sent_on) FROM reminder_sends s
               WHERE s.athlete_id = a.id AND s.kind = 'daily') ASC NULLS FIRST,
              a.created_at, a.id
-  `) as { id: string; name: string; invite_email: string }[];
+  `) as { id: string; name: string }[];
 
   return rows.map((a) => ({
     athleteId: a.id,
     name: a.name,
     kind: "daily",
-    send: (origin) => {
+    send: async (origin) => {
+      // Asked again at send time: since the list was made they may have logged,
+      // pressed stop, been removed or had their address corrected.
+      const [still] = (await sql`
+        SELECT a.invite_email FROM athletes a
+        WHERE a.id = ${a.id} AND a.archived = false AND a.daily_reminder
+          AND a.password_hash IS NOT NULL AND coalesce(a.invite_email, '') <> ''
+          AND NOT EXISTS (SELECT 1 FROM recovery_entries r
+            WHERE r.athlete_id = a.id AND r.date = ${today}::date)
+      `) as { invite_email: string }[];
+      if (!still) return null;
       const token = stopToken(a.id);
-      return sendCheckinReminder(a.invite_email, a.name, {
+      return sendCheckinReminder(still.invite_email, a.name, {
         checkinUrl: `${origin}/checkin?a=${a.id}`,
         stopUrl: `${origin}/reminders/stop/${token}`,
         oneClickUrl: `${origin}/api/reminders/stop?token=${token}`,
