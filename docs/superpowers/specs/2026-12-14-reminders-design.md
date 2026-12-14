@@ -31,6 +31,13 @@ Nothing in the app runs on a schedule today, so this adds that too.
 | Athletes already pending at launch | Their 3/7/14 count starts the day setup is run | Approved in the plan |
 | Sign-up link in a reminder | The same link, with its expiry pushed out 14 days. A new one only if the old one has expired | Approved in the plan |
 
+## A corrected email kills the old link
+
+Added during the build. When an athlete who has not set up their account has an existing
+login email changed or removed, their invite link is replaced, so a mistyped recipient
+cannot use it. "Keeping the same link" above applies only while the address is unchanged.
+Adding a first email keeps the link.
+
 ## The coach's afternoon list
 
 Added 2026-12-14 at Cole's request.
