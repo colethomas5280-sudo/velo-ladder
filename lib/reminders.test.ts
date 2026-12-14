@@ -305,3 +305,44 @@ test("unclaimed: after a correction the new address gets a new link, not the old
   assert.ok(!sent[0].text.includes(before.invite_token));
   assert.equal(await data.getInvite(before.invite_token), null, "the old link is dead");
 });
+
+/* A new invite made while the run is under way starts its own count. */
+
+const inviteState = async (id: string) =>
+  (
+    await sql`
+      SELECT invite_token, invite_expires::text AS expires, invite_reminders
+      FROM athletes WHERE id = ${id}
+    `
+  )[0] as { invite_token: string; expires: string; invite_reminders: number };
+
+test("unclaimed: a new invite made mid-run gets no reminder and keeps its count", async () => {
+  const data = await import("@/lib/data");
+  let token: string | null = null;
+  let fresh: Awaited<ReturnType<typeof inviteState>> | undefined;
+  const { out, first, other, claims } = await midRun(() => pending(3), async (o) => {
+    token = await data.createInvite(o.id);
+    fresh = await inviteState(o.id);
+  });
+  assert.deepEqual(recipients(), [first.email]);
+  assert.deepEqual([out.sent, out.failed, out.skipped, claims], [1, 0, 0, 0]);
+  assert.equal(fresh!.invite_token, token);
+  assert.deepEqual(await inviteState(other.id), fresh, "link, expiry and count untouched");
+});
+
+test("unclaimed: a new invite made while its reminder is on the way keeps its count", async () => {
+  const data = await import("@/lib/data");
+  const a = await pending(3);
+  during = () => data.createInvite(a.id);
+  assert.equal((await run()).sent, 1);
+  assert.equal((await inviteState(a.id)).invite_reminders, 0);
+});
+
+test("unclaimed: an invite time with microseconds still sends and is counted", async () => {
+  const a = await pending(3);
+  await sql`UPDATE athletes SET invite_sent_at = '2026-12-11T18:10:00.123456Z' WHERE id = ${a.id}`;
+  const [stored] = (await sql`SELECT invite_sent_at::text AS at FROM athletes WHERE id = ${a.id}`) as { at: string }[];
+  assert.match(stored.at, /\.123456/, "the database kept all six places");
+  assert.equal((await run()).sent, 1);
+  assert.equal((await inviteState(a.id)).invite_reminders, 1);
+});

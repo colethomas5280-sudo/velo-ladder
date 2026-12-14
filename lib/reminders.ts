@@ -39,7 +39,7 @@ type Job = {
 
 async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
   const rows = (await sql`
-    SELECT a.id, a.name, a.invite_sent_at, a.invite_reminders
+    SELECT a.id, a.name, a.invite_sent_at, a.invite_sent_at::text AS sent_exact, a.invite_reminders
     FROM athletes a
     WHERE a.archived = false AND a.password_hash IS NULL
       AND coalesce(a.invite_email, '') <> ''
@@ -47,7 +47,13 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
       AND NOT EXISTS (SELECT 1 FROM reminder_sends s
         WHERE s.athlete_id = a.id AND s.kind = 'unclaimed' AND s.sent_on = ${today}::date)
     ORDER BY a.invite_sent_at, a.id
-  `) as { id: string; name: string; invite_sent_at: string | Date; invite_reminders: number }[];
+  `) as {
+    id: string;
+    name: string;
+    invite_sent_at: string | Date;
+    sent_exact: string;
+    invite_reminders: number;
+  }[];
 
   return rows.flatMap((a): Job[] => {
     const stage = unclaimedStage(new Date(a.invite_sent_at), now);
@@ -60,17 +66,23 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
         // Keep the link they already have alive; make a new one only if it died.
         // The address is read back here, not from the list above: a coach may
         // have corrected it since, and this link sets the account's password.
+        // Nothing happens if a new invite was made since: it starts its own
+        // count. The time is compared as the database wrote it, because a JS
+        // Date drops the microseconds and would never match.
         const [link] = (await sql`
           UPDATE athletes
           SET invite_token = CASE WHEN invite_expires > now() THEN invite_token ELSE ${randomToken()} END,
               invite_expires = now() + ${`${INVITE_TTL_DAYS} days`}::interval
           WHERE id = ${a.id} AND archived = false AND password_hash IS NULL AND invite_token IS NOT NULL
             AND coalesce(invite_email, '') <> ''
+            AND invite_sent_at = ${a.sent_exact}::text::timestamptz
           RETURNING invite_token, invite_email
         `) as { invite_token: string; invite_email: string }[];
         if (!link) return null;
         const res = await sendUnclaimedReminder(link.invite_email, a.name, `${origin}/join/${link.invite_token}`);
-        // Keyed on the token so a new invite made meanwhile is not overwritten.
+        // Keyed on the token read above, which belongs to the invite checked
+        // there. A new invite made during the send has another, so its count
+        // stays at zero.
         if (res.sent)
           await sql`UPDATE athletes SET invite_reminders = ${stage}
                     WHERE id = ${a.id} AND invite_token = ${link.invite_token}`;
