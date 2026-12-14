@@ -15,6 +15,15 @@ test("only the check-in address survives a sign-in; everything else goes home", 
 
 const athlete: Scope = { role: "athlete", email: "p@x.test", athleteIds: ["kid-1", "kid-2"] };
 
+test("a progress link from an email survives a sign-in too", () => {
+  assert.equal(safeNext("/athletes/1f2e-99/progress"), "/athletes/1f2e-99/progress");
+  for (const bad of [
+    "/athletes//progress", "/athletes/x/progress/../..", "/athletes/x/progress?next=//evil.test",
+    "/athletes/a/b/progress", "https://evil.test/athletes/x/progress",
+  ])
+    assert.equal(safeNext(bad), "/", bad);
+});
+
 test("signed out goes to sign in and comes back", () => {
   assert.equal(checkinDestination(null, "kid-2"), "/login?next=%2Fcheckin%3Fa%3Dkid-2");
   assert.equal(checkinDestination(null), "/login?next=%2Fcheckin");

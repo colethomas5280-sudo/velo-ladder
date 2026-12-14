@@ -360,6 +360,12 @@ test("seed a database and sweep every GET route as each role", async () => {
       console.log(`  ${String(r.status).padEnd(4)} ${r.body.length.toString().padStart(6)}b  ${r.file}`);
 });
 
+test("the body weight switch never reaches the athlete", () => {
+  swept();
+  for (const r of asAthlete)
+    assert.equal(r.body.includes("celebrateWeightGain"), false, `${r.file} (${r.status}) sent the coach's switch`);
+});
+
 test("no coach-only note reaches the athlete on any route", () => {
   swept();
   for (const r of asAthlete) {
