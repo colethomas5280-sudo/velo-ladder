@@ -1439,6 +1439,9 @@ table.roster-table {
   flex: 1 1 220px;
   min-width: 0;
 }
+.since > * {
+  margin-bottom: 12px;
+}
 .mail-preview {
   flex-basis: 100%;
   margin: 4px 0 8px;

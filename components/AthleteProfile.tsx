@@ -390,6 +390,13 @@ export default function AthleteProfile({
 
       {section === "progress" && (
         <>
+          <Link href={`/athletes/${athleteId}/progress`} className="card pad screen-link">
+            <div>
+              <div className="eyebrow">Since day one</div>
+              <b>The starting point and the best so far</b>
+            </div>
+            <span className="sl-go">Open →</span>
+          </Link>
           <div className="view-switch">
             <span className="eyebrow">Progress</span>
             <div className="seg" role="group" aria-label="Tracker">
