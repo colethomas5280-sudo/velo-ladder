@@ -13,9 +13,11 @@ import CustomizeDashboard, {
   setWidgets,
   useWidgets,
 } from "./CustomizeDashboard";
+import MonthlySummaries from "./MonthlySummaries";
 import QuickStart from "./QuickStart";
 import ReminderStatusLine from "./ReminderStatusLine";
 import { useScreeningDue, screeningDueLabel } from "./RetestPrompt";
+import WinsToSend from "./WinsToSend";
 
 export default function Dashboard() {
   const { data, isLoading } = useSWR<DashboardData>("/api/dashboard", fetcher);
@@ -45,6 +47,8 @@ export default function Dashboard() {
       {data && (
         <>
           <ReminderStatusLine status={data.reminders} />
+          <WinsToSend />
+          <MonthlySummaries />
 
           {shown("snapshot") && <Snapshot data={data} />}
 

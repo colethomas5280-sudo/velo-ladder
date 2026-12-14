@@ -1407,6 +1407,49 @@ table.roster-table {
 .reminder-status.warn {
   color: var(--bad);
 }
+.wins {
+  margin-bottom: 16px;
+}
+.wins-athlete {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.wins-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.wins-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wins-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wins-actions .tin {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.mail-preview {
+  flex-basis: 100%;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .snapshot {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
