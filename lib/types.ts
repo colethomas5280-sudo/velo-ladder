@@ -18,6 +18,8 @@ export interface Athlete {
   hasPassword: boolean;
   /** true while an unused invite link is outstanding (the token is never sent to the client) */
   hasInvite: boolean;
+  /** The coach's switch for the daily recovery check-in email. */
+  dailyReminder: boolean;
   /** percent below the 30-day average that trips the CNS flag; null = facility default */
   cnsThresholdPct: number | null;
   /** "YYYY-MM-DD"; coach-visible only, never sent to the leaderboard */

@@ -198,6 +198,8 @@ test("the schema applies to an empty database", async () => {
     "password_reset_sends",
     "recipes",
     "recovery_entries",
+    "reminder_runs",
+    "reminder_sends",
     "resources",
     "setbacks",
     "training_sessions",
@@ -771,4 +773,37 @@ test("a table belonging to someone else is left alone and does not break setup",
 
   assert.deepEqual(await unlockedIn(db), ["not_ours"]);
   await db.query("RESET ROLE");
+});
+
+test("v31 upgrades a v30 database: pending invites start their count once, and nothing else moves", async () => {
+  const marker = SCHEMA_SQL.indexOf("-- v31:");
+  assert.ok(marker > -1, "could not find the v31 block");
+  const db = await freshDb();
+  await applyAsProduction(db, SCHEMA_SQL.slice(0, marker));
+  assert.ok(!(await columnsOf(db, "athletes")).includes("daily_reminder"), "the stand-in is pre-v31");
+  await db.query(`
+    INSERT INTO athletes (id, name, invite_email, password_hash, invite_token, invite_expires, archived) VALUES
+      ('pending', 'Pending', 'p@x.test', NULL,   'tok-p', now() - interval '20 days', false),
+      ('claimed', 'Claimed', 'c@x.test', 'hash', NULL,    NULL,  false),
+      ('never',   'Never',   'n@x.test', NULL,   NULL,    NULL,  false),
+      ('gone',    'Gone',    'g@x.test', NULL,   'tok-g', now(), true)
+  `);
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  const read = async () =>
+    (await db.query(
+      "SELECT id, daily_reminder, invite_sent_at, invite_reminders, invite_token FROM athletes ORDER BY id",
+    )).rows;
+  const first = await read();
+  const by = (id: string) => first.find((r) => r.id === id)!;
+  assert.ok(by("pending").invite_sent_at !== null, "the pending invite starts its count");
+  assert.equal(by("claimed").invite_sent_at, null);
+  assert.equal(by("never").invite_sent_at, null, "never invited, never reminded");
+  assert.equal(by("gone").invite_sent_at, null);
+  assert.equal(by("pending").invite_token, "tok-p", "the link itself is untouched");
+  assert.ok(first.every((r) => r.daily_reminder === false && r.invite_reminders === 0));
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  assert.deepEqual(await read(), first, "a second setup does not restart anyone's count");
+  assert.deepEqual(await unlockedIn(db), [], "the new tables are locked");
 });

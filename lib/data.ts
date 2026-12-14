@@ -32,6 +32,7 @@ function toAthlete(r: Record<string, unknown>): Athlete {
     inviteEmail: (r.invite_email as string | null) ?? null,
     hasPassword: !!r.password_hash,
     hasInvite: !!r.invite_token,
+    dailyReminder: !!r.daily_reminder,
     cnsThresholdPct: r.cns_threshold_pct == null ? null : Number(r.cns_threshold_pct),
     birthDate: r.birth_date ? isoDate(r.birth_date) : null,
     level: (r.level as string | null) ?? null,
@@ -184,6 +185,7 @@ export type AthletePatch = Partial<
   archived?: boolean;
   password?: string;
   cnsThresholdPct?: number | null;
+  dailyReminder?: boolean;
 };
 
 export async function updateAthlete(
@@ -262,6 +264,8 @@ export async function updateAthlete(
   if (patch.archived !== undefined) set("archived", patch.archived);
   if (patch.cnsThresholdPct !== undefined)
     set("cns_threshold_pct", patch.cnsThresholdPct);
+  if (patch.dailyReminder !== undefined)
+    set("daily_reminder", patch.dailyReminder);
   if (patch.password) set("password_hash", await hashPassword(patch.password));
   /*
    * A reset link mailed to the old address, or issued before the coach chose a
@@ -347,7 +351,9 @@ export async function createInvite(id: string): Promise<string | null> {
   await sql`
     UPDATE athletes
     SET invite_token = ${token},
-        invite_expires = now() + ${`${INVITE_TTL_DAYS} days`}::interval
+        invite_expires = now() + ${`${INVITE_TTL_DAYS} days`}::interval,
+        invite_sent_at = now(),
+        invite_reminders = 0
     WHERE id = ${id}
   `;
   return token;
@@ -428,7 +434,7 @@ export async function consumeInvite(
     : null;
 }
 
-function randomToken(): string {
+export function randomToken(): string {
   const b = new Uint8Array(24);
   crypto.getRandomValues(b);
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

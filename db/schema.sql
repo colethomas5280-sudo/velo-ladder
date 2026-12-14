@@ -1,4 +1,4 @@
--- Generated from lib/schema.ts (SCHEMA_VERSION 30). Do not edit by hand.
+-- Generated from lib/schema.ts (SCHEMA_VERSION 31). Do not edit by hand.
 -- Applied by GET /api/setup?key=SETUP_KEY
 
 CREATE TABLE IF NOT EXISTS athletes (
@@ -722,6 +722,46 @@ INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('16u-rapsodo-av
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('17u-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('18u-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
 INSERT INTO velo_range_sources (range_slug, source_slug) VALUES ('pros-rapsodo-avg', 'rapsodo-averages-by-age-guide') ON CONFLICT (range_slug, source_slug) DO NOTHING;
+
+-- v31: email reminders.
+--
+-- daily_reminder is the coach's per-athlete switch, off until ticked.
+-- invite_sent_at starts the 3, 7 and 14 day count for an unclaimed account,
+-- and invite_reminders is how many of those three are done.
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS daily_reminder boolean NOT NULL DEFAULT false;
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS invite_sent_at timestamptz;
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS invite_reminders int NOT NULL DEFAULT 0;
+
+-- Athletes already waiting on an invite when this arrives start their count
+-- now. createInvite sets invite_sent_at from this version on, so a repeat run
+-- finds nothing to change.
+UPDATE athletes SET invite_sent_at = now()
+WHERE invite_sent_at IS NULL AND invite_token IS NOT NULL
+  AND password_hash IS NULL AND archived = false;
+
+-- One row per reminder per athlete per Denver day. The unique key is what stops
+-- a job that runs twice from emailing twice.
+CREATE TABLE IF NOT EXISTS reminder_sends (
+  id         bigserial PRIMARY KEY,
+  athlete_id text NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('daily','unclaimed')),
+  sent_on    date NOT NULL,
+  status     text NOT NULL DEFAULT 'claimed' CHECK (status IN ('claimed','sent','failed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (athlete_id, kind, sent_on)
+);
+CREATE INDEX IF NOT EXISTS reminder_sends_sent_on_idx ON reminder_sends(sent_on);
+
+-- What each run did, for the line on the coach's homepage.
+CREATE TABLE IF NOT EXISTS reminder_runs (
+  id           bigserial PRIMARY KEY,
+  ran_at       timestamptz NOT NULL DEFAULT now(),
+  sent         int NOT NULL DEFAULT 0,
+  failed       int NOT NULL DEFAULT 0,
+  skipped      int NOT NULL DEFAULT 0,
+  failed_names jsonb NOT NULL DEFAULT '[]'::jsonb,
+  note         text NOT NULL DEFAULT ''
+);
 
 -- v30: lock every table against Supabase's web API. KEEP THIS BLOCK LAST.
 --
