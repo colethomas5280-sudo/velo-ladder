@@ -1,4 +1,15 @@
 import type { Hand, TrackerId, TrainingSession } from "@/lib/types";
+import {
+  alerts,
+  deviations,
+  fieldKey,
+  findingFor,
+  isApplicable,
+  screenFields,
+  SCREEN_TESTS,
+  type ScreenTest,
+} from "@/lib/screen";
+import { BIG_12 } from "@/lib/big12";
 import { num, sBestG, scoredBoxes, sessionsOfType, shiftDate, TRACKERS, TRACKER_IDS } from "@/lib/velo";
 
 /* ------------------------------------------------------------------ *
@@ -190,7 +201,106 @@ function weightWins(input: WinsInput): Win[] {
   }];
 }
 
+/* ---------------- movement screens and Pitching Inhibitors ---------------- */
+
+type Screen = WinsInput["screens"][number];
+type Assessment = WinsInput["inhibitors"][number];
+export interface Cleared {
+  key: string;
+  label: string;
+  date: string;
+}
+
+const inOrder = <T extends { date: string }>(a: T[]) =>
+  [...a].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+
+/**
+ * The day a test last went from something to work on to clean, or null when it
+ * is not clean now.
+ *
+ * A reading stays open until a later screen actually re-checks it: blank does
+ * not count, and a follow-up only counts as looked at when the question that
+ * opens it was answered. On the arm tests only the throwing arm counts, but
+ * pain on either arm is never a pass.
+ */
+function testClearedOn(test: ScreenTest, screens: Screen[], hand: Hand): string | null {
+  const fields = screenFields([test]);
+  const open = new Set<string>();
+  let clearedOn: string | null = null;
+  for (const screen of screens) {
+    const results = screen.results;
+    const now = new Set(
+      [
+        ...deviations(results, [test]).filter(
+          (d) => !test.throwingArmOnly || !hand || d.field.side === hand,
+        ),
+        ...alerts(results, [test]),
+      ].map((d) => d.field.key),
+    );
+    const had = open.size > 0;
+    for (const key of open) {
+      if (now.has(key)) continue;
+      const field = fields.find((f) => f.key === key)!;
+      const gate = field.subTest.dependsOn;
+      const looked = isApplicable(field, results)
+        ? !!findingFor(field, results)
+        : !!findingFor(
+            fields.find((f) => f.key === fieldKey(test.key, gate!.subTest, field.side))!,
+            results,
+          );
+      if (looked) open.delete(key);
+    }
+    for (const key of now) open.add(key);
+    if (open.size) clearedOn = null;
+    else if (had) clearedOn = screen.date;
+  }
+  return clearedOn;
+}
+
+export function clearedTests(screens: Screen[], hand: Hand): Cleared[] {
+  const sorted = inOrder(screens);
+  return SCREEN_TESTS.flatMap((test) => {
+    const date = testClearedOn(test, sorted, hand);
+    return date ? [{ key: test.key, label: test.label, date }] : [];
+  });
+}
+
+/** Flaws marked at some assessment and not at the latest, dated when they went. */
+export function clearedInhibitors(assessments: Assessment[]): Cleared[] {
+  const sorted = inOrder(assessments);
+  return BIG_12.flatMap((flaw) => {
+    let marked = false;
+    let date: string | null = null;
+    for (const a of sorted) {
+      if (a.flaws[flaw.key]) {
+        marked = true;
+        date = null;
+      } else if (marked) {
+        marked = false;
+        date = a.date;
+      }
+    }
+    return date ? [{ key: flaw.key, label: flaw.label, date }] : [];
+  });
+}
+
+function clearedWins(input: WinsInput): Win[] {
+  const offer = (kind: "screen" | "inhibitor", c: Cleared, line: string): Win[] => {
+    const metric = `${kind}:${c.key}:${c.date}`;
+    if (c.date < input.launch || highestMark(input.marks, metric) != null) return [];
+    return [{ id: winId(metric, 1), metric, value: 1, date: c.date, line }];
+  };
+  return [
+    ...clearedTests(input.screens, input.hand).flatMap((c) =>
+      offer("screen", c, `${c.label} cleared on the movement screen`),
+    ),
+    ...clearedInhibitors(input.inhibitors).flatMap((c) =>
+      offer("inhibitor", c, `Pitching Inhibitor cleared: ${c.label}`),
+    ),
+  ];
+}
+
 /** Every win still to offer, velocity first with the 5 oz ball at the top. */
 export function pendingWins(input: WinsInput): Win[] {
-  return [...velocityWins(input), ...weightWins(input)];
+  return [...velocityWins(input), ...weightWins(input), ...clearedWins(input)];
 }

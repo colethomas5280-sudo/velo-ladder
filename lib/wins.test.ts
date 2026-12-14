@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { currentWeight, lastSunday, pendingWins, startingWeight, type WinsInput } from "@/lib/wins";
+import { clearedInhibitors, clearedTests, currentWeight, lastSunday, pendingWins, startingWeight, type WinsInput } from "@/lib/wins";
 import type { TrainingSession } from "@/lib/types";
+import { fillNormal, PAINFUL } from "@/lib/screen";
 
 const LAUNCH = "2026-12-14";
 
@@ -159,4 +160,64 @@ test("switched off means no weight win, and switched on offers only the highest"
   const weighIns = [...START, ...lastWeek(166)];
   assert.deepEqual(lines({ weighIns, celebrateWeightGain: false }), []);
   assert.equal(lines({ weighIns }).length, 1);
+});
+
+/* ---------------- screens ---------------- */
+
+const CLEAN = fillNormal({});
+const screen = (date: string, over: Record<string, string> = {}) => ({ date, results: { ...CLEAN, ...over } });
+const only = (date: string, results: Record<string, string>) => ({ date, results });
+const L = "shoulder-90-90.external-rotation:L";
+const R = "shoulder-90-90.external-rotation:R";
+const cleared = (screens: { date: string; results: Record<string, string> }[], hand: "R" | "L" | "" = "R") =>
+  clearedTests(screens, hand).map((c) => `${c.key} ${c.date}`);
+
+test("a test with a deviation that is now clean is cleared", () => {
+  const screens = [screen("2026-12-01", { [R]: "less" }), screen("2026-12-20")];
+  assert.deepEqual(cleared(screens), ["shoulder-90-90 2026-12-20"]);
+  assert.deepEqual(lines({ screens }), ["Shoulder 90/90 cleared on the movement screen"]);
+});
+
+test("a reading left blank does not count as re-checked", () => {
+  const before = screen("2026-12-01", { [R]: "less" });
+  assert.deepEqual(cleared([before, only("2026-12-20", { [L]: "greater" })]), []);
+  const later = only("2026-12-27", { [R]: "greater" });
+  assert.deepEqual(cleared([before, only("2026-12-20", {}), later]), ["shoulder-90-90 2026-12-27"]);
+});
+
+test("pain is never a pass, on either arm", () => {
+  const before = screen("2026-12-01", { [R]: "less" });
+  assert.deepEqual(cleared([before, screen("2026-12-20", { [L]: PAINFUL })]), []);
+  assert.deepEqual(cleared([before, screen("2026-12-20", { [R]: PAINFUL })]), []);
+});
+
+test("on the arm tests only the throwing arm counts", () => {
+  const screens = [screen("2026-12-01", { [R]: "less", [L]: "less" }), screen("2026-12-20", { [L]: "less" })];
+  assert.deepEqual(cleared(screens, "R"), ["shoulder-90-90 2026-12-20"]);
+  assert.deepEqual(cleared(screens, "L"), []);
+  assert.deepEqual(cleared(screens, ""), [], "hand unknown: both count");
+});
+
+test("still clean at a later screen keeps the date; a relapse takes it away", () => {
+  const screens = [screen("2026-12-01", { [R]: "less" }), screen("2026-12-20"), screen("2027-01-05")];
+  assert.deepEqual(cleared(screens), ["shoulder-90-90 2026-12-20"]);
+  assert.deepEqual(cleared([...screens, screen("2027-01-12", { [R]: "equal" })]), []);
+});
+
+test("cleared before launch, or already sent, is not offered", () => {
+  const old = [screen("2026-11-01", { [R]: "less" }), screen("2026-12-01")];
+  assert.deepEqual(lines({ screens: old }), []);
+  const fresh = [screen("2026-12-01", { [R]: "less" }), screen("2026-12-20")];
+  assert.deepEqual(
+    lines({ screens: fresh, marks: [{ metric: "screen:shoulder-90-90:2026-12-20", value: 1 }] }),
+    [],
+  );
+});
+
+test("a Pitching Inhibitor is cleared when the last assessment no longer marks it", () => {
+  const marked = { date: "2026-12-01", flaws: { sway: true } };
+  const clean = { date: "2026-12-20", flaws: {} };
+  assert.deepEqual(clearedInhibitors([clean, marked]).map((c) => c.key), ["sway"]);
+  assert.deepEqual(lines({ inhibitors: [marked, clean] }), ["Pitching Inhibitor cleared: Sway"]);
+  assert.deepEqual(clearedInhibitors([marked, clean, { date: "2027-01-05", flaws: { sway: true } }]), []);
 });
