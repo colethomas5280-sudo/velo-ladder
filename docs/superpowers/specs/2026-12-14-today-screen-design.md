@@ -1,6 +1,6 @@
 # The athlete's Today screen
 
-Status: written 2026-12-14, waiting for Cole's review. To be built after progress reports,
+Status: approved by Cole 2026-12-14. To be built after progress reports,
 because "Latest win" comes from them.
 
 ## What it is for
