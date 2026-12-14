@@ -1,0 +1,221 @@
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/* The whole job against a real (PGlite) database, with only Resend stubbed. */
+
+process.env.USE_PGLITE = "1";
+process.env.DATABASE_URL = "";
+process.env.AUTH_SECRET = "test-secret-for-reminders";
+const DB_DIR = mkdtempSync(join(tmpdir(), "velo-reminders-"));
+process.env.PGLITE_DIR = DB_DIR;
+after(async () => {
+  const { closeDb } = await import("@/lib/db");
+  await closeDb();
+  rmSync(DB_DIR, { recursive: true, force: true });
+});
+
+const NOW = new Date("2026-12-14T18:10:00Z"); // 11:10 AM in Denver
+const TODAY = "2026-12-14";
+const DAY = 86_400_000;
+const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY);
+
+type Sent = { to: string[]; subject: string; text: string };
+let sent: Sent[] = [];
+let failFor = "";
+
+let r: typeof import("@/lib/reminders");
+let sql: typeof import("@/lib/db").sql;
+
+before(async () => {
+  const db = await import("@/lib/db");
+  sql = db.sql;
+  const { SCHEMA_SQL } = await import("@/lib/schema");
+  await db.execScript(SCHEMA_SQL);
+  r = await import("@/lib/reminders");
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as Sent;
+    if (body.to[0] === failFor)
+      return new Response(JSON.stringify({ message: "rejected" }), { status: 422 });
+    sent.push(body);
+    return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+  }) as typeof fetch;
+});
+
+beforeEach(async () => {
+  await sql`DELETE FROM athletes`;
+  await sql`DELETE FROM reminder_runs`;
+  sent = [];
+  failFor = "";
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_FROM = "Velo Ladder <invites@example.test>";
+});
+
+let n = 0;
+type Over = Partial<{
+  email: string | null; claimed: boolean; on: boolean; archived: boolean;
+  token: string | null; invited: Date | null; expired: boolean; reminded: number;
+}>;
+async function athlete(o: Over = {}) {
+  n += 1;
+  const id = `a${n}`;
+  const email = o.email === undefined ? `${id}@r.test` : o.email;
+  const token = o.token ?? null;
+  const expires = token ? new Date(Date.now() + (o.expired ? -DAY : 3 * DAY)).toISOString() : null;
+  await sql`
+    INSERT INTO athletes (id, name, invite_email, password_hash, daily_reminder, archived,
+                          invite_token, invite_expires, invite_sent_at, invite_reminders)
+    VALUES (${id}, ${`Kid ${n}`}, ${email}, ${o.claimed ? "hash" : null}, ${o.on ?? false},
+            ${o.archived ?? false}, ${token}, ${expires},
+            ${o.invited ? o.invited.toISOString() : null}, ${o.reminded ?? 0})
+  `;
+  return { id, email: email ?? "" };
+}
+const switchedOn = (o: Over = {}) => athlete({ claimed: true, on: true, ...o });
+const pending = (days: number, o: Over = {}) =>
+  athlete({ token: `tok-${n + 1}`, invited: daysAgo(days), ...o });
+const checkIn = (id: string, date: string) =>
+  sql`INSERT INTO recovery_entries (id, athlete_id, date) VALUES (${`r-${id}-${date}`}, ${id}, ${date})`;
+const run = (over: { cap?: number; now?: Date } = {}) =>
+  r.runReminders({ origin: "https://velo.test", now: NOW, gapMs: 0, ...over });
+const recipients = () => sent.map((s) => s.to[0]).sort();
+
+test("a switched-on athlete with no check-in today gets one, with working links", async () => {
+  const a = await switchedOn();
+  const out = await run();
+  assert.equal(out.sent, 1);
+  assert.deepEqual(recipients(), [a.email]);
+  assert.ok(sent[0].text.includes(`https://velo.test/checkin?a=${a.id}`));
+  assert.ok(sent[0].text.includes(`https://velo.test/reminders/stop/${a.id}.`));
+});
+
+test("each condition on its own stops the daily reminder", async () => {
+  await switchedOn({ on: false });
+  await switchedOn({ claimed: false });
+  await switchedOn({ email: null });
+  await switchedOn({ archived: true });
+  const logged = await switchedOn();
+  await checkIn(logged.id, TODAY);
+  assert.equal((await run()).sent, 0);
+});
+
+test("yesterday's check-in does not count for today", async () => {
+  const a = await switchedOn();
+  await checkIn(a.id, "2026-12-13");
+  assert.equal((await run()).sent, 1);
+});
+
+test("running twice, or twice at once, sends once", async () => {
+  await switchedOn();
+  await run();
+  await run();
+  assert.equal(sent.length, 1);
+  await sql`DELETE FROM reminder_sends`;
+  sent = [];
+  await Promise.all([run(), run()]);
+  assert.equal(sent.length, 1);
+});
+
+test("unclaimed: nothing on day 2, one on day 3 with the same link kept alive", async () => {
+  const early = await pending(2);
+  const due = await pending(3);
+  await run();
+  assert.deepEqual(recipients(), [due.email]);
+  assert.ok(!recipients().includes(early.email));
+  const [row] = (await sql`
+    SELECT invite_token, invite_reminders,
+           extract(epoch FROM (invite_expires - now())) / 86400 AS days
+    FROM athletes WHERE id = ${due.id}
+  `) as { invite_token: string; invite_reminders: number; days: string }[];
+  assert.ok(sent[0].text.includes(`https://velo.test/join/${row.invite_token}`));
+  assert.ok(row.invite_token.startsWith("tok-"), "the earlier email or text still works");
+  assert.ok(Number(row.days) > 13.9, "expiry pushed out 14 days");
+  assert.equal(row.invite_reminders, 1);
+});
+
+test("unclaimed: an expired link is replaced", async () => {
+  const a = await pending(7, { expired: true });
+  await run();
+  const [row] = (await sql`SELECT invite_token FROM athletes WHERE id = ${a.id}`) as { invite_token: string }[];
+  assert.ok(!row.invite_token.startsWith("tok-"));
+  assert.ok(sent[0].text.includes(`/join/${row.invite_token}`));
+});
+
+test("unclaimed: missed days give one reminder, not a burst", async () => {
+  await pending(20);
+  await run();
+  await run({ now: new Date(NOW.getTime() + DAY) });
+  assert.equal(sent.length, 1);
+});
+
+test("unclaimed: never invited, claimed, archived and no-email athletes get nothing", async () => {
+  await athlete({ invited: daysAgo(5) });
+  await pending(5, { claimed: true });
+  await pending(5, { archived: true });
+  await pending(5, { email: null });
+  assert.equal((await run()).sent, 0);
+});
+
+test("unclaimed: a new invite restarts the count", async () => {
+  const a = await pending(14, { reminded: 3 });
+  assert.equal((await run()).sent, 0);
+  const data = await import("@/lib/data");
+  await data.createInvite(a.id);
+  await sql`UPDATE athletes SET invite_sent_at = ${daysAgo(3).toISOString()} WHERE id = ${a.id}`;
+  assert.equal((await run()).sent, 1);
+});
+
+test("the cap holds across runs, unclaimed first, and counts who was left out", async () => {
+  const d = await switchedOn();
+  await switchedOn();
+  const u = await pending(3);
+  const out = await run({ cap: 2 });
+  assert.equal(out.sent, 2);
+  assert.equal(out.skipped, 1);
+  assert.deepEqual(recipients(), [d.email, u.email].sort());
+  assert.equal((await run({ cap: 2 })).sent, 0, "the day's allowance is used up");
+});
+
+test("whoever was reminded least recently goes first", async () => {
+  const first = await switchedOn();
+  const second = await switchedOn();
+  await run({ cap: 1 });
+  assert.deepEqual(recipients(), [first.email]);
+  sent = [];
+  await run({ cap: 1, now: new Date(NOW.getTime() + DAY) });
+  assert.deepEqual(recipients(), [second.email]);
+});
+
+test("one failure is named, does not stop the rest, and an unclaimed one is retried", async () => {
+  const bad = await pending(3);
+  await switchedOn();
+  failFor = bad.email;
+  const out = await run();
+  assert.equal(out.sent, 1);
+  assert.equal(out.failed, 1);
+  assert.equal(out.failedNames.length, 1);
+  failFor = "";
+  sent = [];
+  await run({ now: new Date(NOW.getTime() + DAY) });
+  assert.ok(recipients().includes(bad.email), "tried again the next day");
+});
+
+test("with email not set up nothing is sent, and the run says why", async () => {
+  await switchedOn();
+  delete process.env.RESEND_API_KEY;
+  const out = await run();
+  assert.equal(out.sent, 0);
+  assert.match(out.note, /isn't set up/);
+  assert.equal((await r.lastReminderRun())!.note, out.note);
+});
+
+test("the last run is what the homepage reads", async () => {
+  assert.equal(await r.lastReminderRun(), null);
+  await switchedOn();
+  await run();
+  const last = (await r.lastReminderRun())!;
+  assert.equal(last.ranAt, NOW.toISOString());
+  assert.deepEqual([last.sent, last.failed, last.skipped, last.failedNames], [1, 0, 0, []]);
+});
