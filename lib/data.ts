@@ -68,7 +68,7 @@ export function isoDate(v: unknown): string {
   return String(v).slice(0, 10);
 }
 
-function toSession(r: Record<string, unknown>): TrainingSession {
+export function toSession(r: Record<string, unknown>): TrainingSession {
   return {
     id: String(r.id),
     athleteId: String(r.athlete_id),
