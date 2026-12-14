@@ -728,6 +728,19 @@ and doubling the cost of every send.
 `defaultRecipient()` preselects the guardian for a **Youth** athlete who has one
 on file, and the athlete otherwise. The coach can always override.
 
+## Progress reports (`lib/wins.ts`, `lib/progressData.ts`)
+
+Spec: `docs/superpowers/specs/2026-12-14-progress-reports-design.md`.
+
+- Wins are worked out from the data every time and never queued. `progress_marks`
+  remembers only what the coach sent, marked Done or skipped.
+- Only improvements dated on or after `progress_launch.launched_on` count. The first
+  setup run after deploy writes it (schema v33), so run `/api/setup` once.
+- Nothing sends by itself. The coach sends from the homepage; 25 progress emails a day.
+- "Celebrate weight gain" on the roster is coach-only and on by default.
+- Group testing's "Save all" never saves a clean Pitching Inhibitors assessment, so
+  clearing the last flaw shows only after that athlete's own Save.
+
 ## Homepage quick start and group tests
 
 Two buttons on the coach Dashboard, **Track a new session** and **Track a new test**
