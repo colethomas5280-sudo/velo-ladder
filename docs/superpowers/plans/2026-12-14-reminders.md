@@ -1834,6 +1834,379 @@ export default function ReminderStatusLine({
 
 ---
 
+### Task 12: The coach's afternoon list
+
+Runs after Task 10 and before Task 11.
+
+**Files:**
+- Modify: `lib/schema.ts` (inside the v31 block), `db/schema.sql` (generated), `lib/schema.test.ts` (table list), `lib/email.ts`, `lib/email.test.ts`, `vercel.json`, `lib/cronReminderRoute.test.ts`
+- Create: `lib/coachDigest.ts`, `lib/coachDigest.test.ts`, `app/api/cron/coach-digest/route.ts`
+
+**Interfaces:**
+- Consumes: `denverDate` (`lib/reminderRules`), `emailConfigured`, `isEmailAddress`, the private `deliver` in `lib/email.ts`, `appOrigin`, `json`/`unauthorized` (`lib/http`).
+- Produces: `coachDigestContent(d: CoachDigest)`, `sendCoachDigest(to: string, d: CoachDigest): Promise<EmailResult>`, `runCoachDigest(opts: { origin: string; now?: Date }): Promise<DigestSummary>`, `GET /api/cron/coach-digest`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Append to `lib/email.test.ts` (add `coachDigestContent` to the import):
+
+```ts
+const DIGEST = { date: "2026-12-14", missing: ["Sam One", "Pat Two"], notSetUp: ["Lee <b>"], signedUp: 4, url: "https://velo.test/athletes" };
+
+test("the coach's list names who is missing, and keeps names out of the subject", () => {
+  const c = coachDigestContent(DIGEST);
+  assert.equal(c.subject, "Recovery check-ins: 2 still to log");
+  assert.ok(c.text.includes("Mon, Dec 14"));
+  assert.ok(c.text.includes("Not logged yet today:\n- Sam One\n- Pat Two"));
+  assert.ok(c.text.includes("Haven't set up their account:\n- Lee <b>"));
+  assert.ok(c.text.includes("https://velo.test/athletes"));
+  assert.ok(c.html.includes("Lee &lt;b&gt;") && !c.html.includes("Lee <b>"));
+});
+
+test("the coach's list on a good day, and when nobody has signed up", () => {
+  const all = coachDigestContent({ ...DIGEST, missing: [], notSetUp: [] });
+  assert.equal(all.subject, "Recovery check-ins: everyone has logged");
+  assert.ok(all.text.includes("Everyone has logged today."));
+  const some = coachDigestContent({ ...DIGEST, missing: [] });
+  assert.equal(some.subject, "Recovery check-ins: everyone signed up has logged");
+  assert.ok(some.text.includes("Everyone signed up has logged today."));
+  const none = coachDigestContent({ ...DIGEST, missing: [], signedUp: 0 });
+  assert.equal(none.subject, "Recovery check-ins: 1 still to set up");
+  assert.ok(!none.text.includes("has logged"));
+});
+```
+
+`lib/coachDigest.test.ts`:
+
+```ts
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+process.env.USE_PGLITE = "1";
+process.env.DATABASE_URL = "";
+const DB_DIR = mkdtempSync(join(tmpdir(), "velo-digest-"));
+process.env.PGLITE_DIR = DB_DIR;
+after(async () => {
+  const { closeDb } = await import("@/lib/db");
+  await closeDb();
+  rmSync(DB_DIR, { recursive: true, force: true });
+});
+
+const NOW = new Date("2026-12-14T21:10:00Z"); // 2:10 PM in Denver
+type Sent = { to: string[]; subject: string; text: string };
+let sent: Sent[] = [];
+let resendOk = true;
+
+let d: typeof import("@/lib/coachDigest");
+let route: typeof import("../app/api/cron/coach-digest/route");
+let sql: typeof import("@/lib/db").sql;
+
+before(async () => {
+  const db = await import("@/lib/db");
+  sql = db.sql;
+  const { SCHEMA_SQL } = await import("@/lib/schema");
+  await db.execScript(SCHEMA_SQL);
+  d = await import("@/lib/coachDigest");
+  route = await import("../app/api/cron/coach-digest/route");
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    if (!resendOk) return new Response(JSON.stringify({ message: "no" }), { status: 422 });
+    sent.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+  }) as typeof fetch;
+});
+
+beforeEach(async () => {
+  await sql`DELETE FROM athletes`;
+  await sql`DELETE FROM coach_digests`;
+  sent = [];
+  resendOk = true;
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_FROM = "Velo Ladder <invites@example.test>";
+  process.env.COACH_EMAILS = "coach@d.test, second@d.test";
+});
+
+let n = 0;
+async function athlete(name: string, o: { claimed?: boolean; on?: boolean; archived?: boolean; logged?: string } = {}) {
+  n += 1;
+  const id = `d${n}`;
+  await sql`
+    INSERT INTO athletes (id, name, invite_email, password_hash, daily_reminder, archived)
+    VALUES (${id}, ${name}, ${`${id}@d.test`}, ${o.claimed === false ? null : "hash"},
+            ${o.on ?? true}, ${o.archived ?? false})
+  `;
+  if (o.logged)
+    await sql`INSERT INTO recovery_entries (id, athlete_id, date) VALUES (${`r${n}`}, ${id}, ${o.logged})`;
+}
+const run = (now = NOW) => d.runCoachDigest({ origin: "https://velo.test", now });
+
+test("every coach gets the same list of switched-on athletes who have not logged", async () => {
+  await athlete("Zed Missing");
+  await athlete("Amy Missing", { logged: "2026-12-13" });
+  await athlete("Done Today", { logged: "2026-12-14" });
+  await athlete("Off Switch", { on: false });
+  await athlete("Gone Away", { archived: true });
+  await athlete("New Kid", { claimed: false });
+  const out = await run();
+  assert.deepEqual([out.sent, out.missing, out.notSetUp], [2, 2, 1]);
+  assert.deepEqual(sent.map((s) => s.to[0]).sort(), ["coach@d.test", "second@d.test"]);
+  assert.ok(sent[0].text.includes("- Amy Missing\n- Zed Missing"), "alphabetical");
+  assert.ok(sent[0].text.includes("Haven't set up their account:\n- New Kid"));
+  for (const name of ["Done Today", "Off Switch", "Gone Away"])
+    assert.ok(!sent[0].text.includes(name), name);
+  assert.ok(sent[0].text.includes("https://velo.test/athletes"));
+});
+
+test("once a day, even when the job is delivered twice", async () => {
+  await athlete("Sam One");
+  await Promise.all([run(), run()]);
+  await run();
+  assert.equal(sent.length, 2, "one per coach");
+  await run(new Date(NOW.getTime() + 86_400_000));
+  assert.equal(sent.length, 4);
+});
+
+test("if nothing got through, a second run can try again", async () => {
+  await athlete("Sam One");
+  resendOk = false;
+  assert.equal((await run()).failed, 2);
+  resendOk = true;
+  assert.equal((await run()).sent, 2);
+});
+
+test("says so when everyone has logged, and stays quiet with nobody switched on", async () => {
+  await athlete("Off Switch", { on: false });
+  assert.match((await run()).note, /switched on/);
+  assert.equal(sent.length, 0);
+  await athlete("Done Today", { logged: "2026-12-14" });
+  await run();
+  assert.equal(sent[0].subject, "Recovery check-ins: everyone has logged");
+});
+
+test("without email or a coach address nothing is claimed", async () => {
+  await athlete("Sam One");
+  delete process.env.RESEND_API_KEY;
+  assert.match((await run()).note, /isn't set up/);
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.COACH_EMAILS = "";
+  assert.match((await run()).note, /coach email/);
+  process.env.COACH_EMAILS = "coach@d.test";
+  assert.equal((await run()).sent, 1);
+});
+
+test("the route needs the secret, and answers with counts only", async () => {
+  await athlete("Sam One");
+  const call = (auth?: string) =>
+    route.GET(new Request("https://velo.test/api/cron/coach-digest", auth ? { headers: { authorization: auth } } : {}));
+  delete process.env.CRON_SECRET;
+  assert.equal((await call("Bearer undefined")).status, 401);
+  process.env.CRON_SECRET = "a-long-test-secret-value";
+  assert.equal((await call("Bearer nope")).status, 401);
+  assert.equal(sent.length, 0);
+  const res = await call("Bearer a-long-test-secret-value");
+  assert.equal(res.status, 200);
+  assert.deepEqual(Object.keys(await res.json()).sort(), ["failed", "missing", "notSetUp", "sent"]);
+});
+```
+
+In `lib/cronReminderRoute.test.ts`, the `vercel.json` test becomes:
+
+```ts
+test("vercel.json schedules both jobs once a day", () => {
+  const { crons } = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8"));
+  assert.deepEqual(crons, [
+    { path: "/api/cron/reminders", schedule: "0 18 * * *" },
+    { path: "/api/cron/coach-digest", schedule: "0 21 * * *" },
+  ]);
+  for (const dir of ["reminders", "coach-digest"])
+    assert.ok(existsSync(join(process.cwd(), "app", "api", "cron", dir, "route.ts")), dir);
+});
+```
+
+- [ ] **Step 2: Run them, confirm they fail**
+
+- [ ] **Step 3: Implement**
+
+`lib/schema.ts`, at the end of the v31 block (still above `-- v30:`), then `npx tsx scripts/schema-sql.ts`; add `coach_digests` to the hand-typed table list in `lib/schema.test.ts`:
+
+```sql
+-- One row per day the coach's afternoon list went out.
+CREATE TABLE IF NOT EXISTS coach_digests (
+  sent_on    date PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+`lib/email.ts`:
+
+```ts
+export type CoachDigest = {
+  date: string;
+  missing: string[];
+  notSetUp: string[];
+  /** Switched-on athletes who have an account, logged or not. */
+  signedUp: number;
+  url: string;
+};
+
+/** The afternoon list. Names go in the body only, so a lock screen shows counts. */
+export function coachDigestContent(d: CoachDigest) {
+  const subject = d.missing.length
+    ? `Recovery check-ins: ${d.missing.length} still to log`
+    : !d.signedUp
+      ? `Recovery check-ins: ${d.notSetUp.length} still to set up`
+      : d.notSetUp.length
+        ? "Recovery check-ins: everyone signed up has logged"
+        : "Recovery check-ins: everyone has logged";
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric",
+  }).format(new Date(`${d.date}T12:00:00Z`));
+  const lists: [string, string[]][] = [
+    ["Not logged yet today", d.missing],
+    ["Haven't set up their account", d.notSetUp],
+  ];
+  const good =
+    d.missing.length || !d.signedUp
+      ? ""
+      : d.notSetUp.length
+        ? "Everyone signed up has logged today."
+        : "Everyone has logged today.";
+  const shown = lists.filter(([, names]) => names.length);
+  const text = [
+    day,
+    good,
+    ...shown.map(([title, names]) => `${title}:\n${names.map((x) => `- ${x}`).join("\n")}`),
+    d.url,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const html =
+    `<p>${esc(day)}</p>` +
+    (good ? `<p>${esc(good)}</p>` : "") +
+    shown
+      .map(([title, names]) => `<p>${esc(title)}:</p><ul>${names.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`)
+      .join("") +
+    `<p><a href="${esc(d.url)}">${esc(d.url)}</a></p>`;
+  return { subject, text, html };
+}
+
+export function sendCoachDigest(to: string, d: CoachDigest): Promise<EmailResult> {
+  return deliver(to, coachDigestContent(d));
+}
+```
+
+`lib/coachDigest.ts`:
+
+```ts
+import { sql } from "@/lib/db";
+import { emailConfigured, isEmailAddress, sendCoachDigest } from "@/lib/email";
+import { denverDate } from "@/lib/reminderRules";
+
+/*
+ * The coach's afternoon list: who is switched on and has not logged, so they
+ * can be told in person. No HTTP lives here.
+ */
+
+export type DigestSummary = {
+  sent: number;
+  failed: number;
+  missing: number;
+  notSetUp: number;
+  note: string;
+};
+
+export async function runCoachDigest({
+  origin,
+  now = new Date(),
+}: {
+  origin: string;
+  now?: Date;
+}): Promise<DigestSummary> {
+  const today = denverDate(now);
+  const out: DigestSummary = { sent: 0, failed: 0, missing: 0, notSetUp: 0, note: "" };
+  const rows = (await sql`
+    SELECT a.name, a.password_hash IS NOT NULL AS claimed,
+      EXISTS (SELECT 1 FROM recovery_entries r
+              WHERE r.athlete_id = a.id AND r.date = ${today}::date) AS logged
+    FROM athletes a
+    WHERE a.archived = false AND a.daily_reminder
+    ORDER BY lower(a.name)
+  `) as { name: string; claimed: boolean; logged: boolean }[];
+  if (!rows.length) return { ...out, note: "Nobody has the daily reminder switched on." };
+
+  const missing = rows.filter((r) => r.claimed && !r.logged).map((r) => r.name);
+  const notSetUp = rows.filter((r) => !r.claimed).map((r) => r.name);
+  out.missing = missing.length;
+  out.notSetUp = notSetUp.length;
+
+  if (!emailConfigured()) return { ...out, note: "Email isn't set up, so nothing was sent." };
+  const coaches = (process.env.COACH_EMAILS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(isEmailAddress);
+  if (!coaches.length) return { ...out, note: "No coach email is set." };
+
+  // Claimed first: the scheduler can deliver the same run twice.
+  const claimed = await sql`
+    INSERT INTO coach_digests (sent_on) VALUES (${today}::date)
+    ON CONFLICT (sent_on) DO NOTHING RETURNING sent_on
+  `;
+  if (!claimed.length) return { ...out, note: "Already sent today." };
+
+  for (const to of coaches) {
+    const res = await sendCoachDigest(to, {
+      date: today,
+      missing,
+      notSetUp,
+      signedUp: rows.length - notSetUp.length,
+      url: `${origin}/athletes`,
+    });
+    if (res.sent) out.sent++;
+    else out.failed++;
+  }
+  if (!out.sent) await sql`DELETE FROM coach_digests WHERE sent_on = ${today}::date`;
+  return out;
+}
+```
+
+`app/api/cron/coach-digest/route.ts`:
+
+```ts
+import { runCoachDigest } from "@/lib/coachDigest";
+import { appOrigin } from "@/lib/origin";
+import { json, unauthorized } from "@/lib/http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** Vercel Cron, once a day. Same secret as the reminders; only counts go back. */
+export async function GET(request: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`)
+    return unauthorized();
+  const { sent, failed, missing, notSetUp } = await runCoachDigest({ origin: appOrigin(request) });
+  return json({ sent, failed, missing, notSetUp });
+}
+```
+
+`vercel.json`:
+
+```json
+{
+  "crons": [
+    { "path": "/api/cron/reminders", "schedule": "0 18 * * *" },
+    { "path": "/api/cron/coach-digest", "schedule": "0 21 * * *" }
+  ]
+}
+```
+
+- [ ] **Step 4: Run** `lib/coachDigest.test.ts`, `lib/email.test.ts`, `lib/cronReminderRoute.test.ts`, `lib/schema.test.ts`, `lib/schemaFile.test.ts`, `lib/athleteWire.test.ts`, and `npx tsc --noEmit`. All pass.
+- [ ] **Step 5: Commit** — `git commit -m "The coach's afternoon list of who has not logged"`
+
+---
+
 ### Task 11: Notes, gate and a signed-out browser check
 
 **Files:**

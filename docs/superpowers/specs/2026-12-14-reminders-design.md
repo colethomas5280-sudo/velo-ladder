@@ -14,6 +14,9 @@ To hold athletes to their program, the app sends two kinds of reminder email on 
 2. **Unclaimed account** — a nudge to athletes who were invited and have not set a
    password, on days 3, 7 and 14.
 
+A third email goes to the coach each afternoon, listing who has not logged, so they can
+be told in person.
+
 Nothing in the app runs on a schedule today, so this adds that too.
 
 ## Decisions
@@ -27,6 +30,23 @@ Nothing in the app runs on a schedule today, so this adds that too.
 | Daily cap | 70 reminder emails, leaving at least 30 of Resend's 100 for invites and resets | Approved in the plan |
 | Athletes already pending at launch | Their 3/7/14 count starts the day setup is run | Approved in the plan |
 | Sign-up link in a reminder | The same link, with its expiry pushed out 14 days. A new one only if the old one has expired | Approved in the plan |
+
+## The coach's afternoon list
+
+Added 2026-12-14 at Cole's request.
+
+`GET /api/cron/coach-digest`, a second Vercel Cron job at `0 21 * * *`: between **2 and
+3 PM** Denver in winter, **3 and 4 PM** in summer. Same `CRON_SECRET`.
+
+- **To:** every address in `COACH_EMAILS`.
+- **Lists,** by full name: athletes with the daily reminder switched on who have set up
+  their account and have no check-in dated today; then, separately, switched-on athletes
+  who have not set up their account.
+- **Every day,** weekends included. If nobody is missing it says everyone has logged, so
+  a quiet day still shows the job is running. With nobody switched on it sends nothing.
+- **Once a day:** the date is claimed in `coach_digests` before sending, and released if
+  no email got through.
+- The subject carries counts only, never names.
 
 ## When it runs
 
@@ -147,6 +167,7 @@ warning if the job has not run for more than 36 hours.
   done; reset by `createInvite`
 - `reminder_sends` (athlete, kind, date, status), rows older than 60 days removed
 - `reminder_runs` (time, sent, failed, left out by the cap, note)
+- `coach_digests` (date), one row per day the coach's list went out
 
 At setup, pending athletes with an invite and no `invite_sent_at` get it set to now.
 That is the launch rule above, and running setup again changes nothing. Both new tables
@@ -160,6 +181,7 @@ go above the row-level-security block, which must stay last.
 | `lib/reminderToken.ts` | Sign and check stop links |
 | `lib/email.ts` | The two new emails, plus optional headers on a send |
 | `app/api/cron/reminders/route.ts` | Check the secret, call `lib/reminders.ts` |
+| `lib/coachDigest.ts`, `app/api/cron/coach-digest/route.ts` | The coach's afternoon list |
 | `app/api/reminders/stop/route.ts` | Public, turns one switch off |
 | `app/reminders/stop/[token]/page.tsx` | The confirm button |
 | `app/checkin/page.tsx` | Sends the athlete to their check-in |
@@ -201,5 +223,5 @@ the homepage line after noon.
 
 ## Not included
 
-Text message reminders, reminders to parents, a choice of time per athlete, reminders
+Text message reminders, reminders to parents, choosing who is on the coach's list apart from the reminder switch, a choice of time per athlete, reminders
 for velocity sessions or movement screens, and reports on who is missing check-ins.
