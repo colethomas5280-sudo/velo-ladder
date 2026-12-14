@@ -47,9 +47,9 @@ The app already tells athletes to stop or ease off from Cole's arm protocol
 profile can never give different answers.
 
 **Backing off means dropping one level from what was planned** (Cole): a max-effort day
-becomes a hybrid (medium intent) day, and a hybrid day becomes recovery. The app does not know the plan yet,
-so on a "Very sore" day the athlete checks with the coach, who does. "Extremely sore" is
-always recovery.
+becomes a hybrid (medium intent) day, and a hybrid day becomes recovery. The app does not
+know the plan yet, so on a "Very sore" day, or after three low days in a row, the athlete
+checks with the coach, who does. "Extremely sore" is always recovery.
 
 The first rule that applies wins:
 
@@ -63,14 +63,15 @@ The first rule that applies wins:
 | Arm very sore, first day | Recovery day | Exists |
 | Threw yesterday, arm not sore | Recovery day | Exists |
 | General soreness "Very sore" | Check with your coach | New |
-| Three or more low days in a row | Step down a level | New |
+| Three or more low days in a row | Check with your coach | New |
 | Arm very sore, second day | Your call on intensity | Exists |
 | Arm a little sore | Hybrid day | Exists |
 | Today is a low day | Listen to your body | New |
 | Otherwise | Green light | Exists |
 
-- On a "Very sore" day, "Check with your coach" is also added under any call that wins over
-  it, except Stop throwing. A very sore athlete is often one who threw yesterday.
+- On a "Very sore" day, or after three low days in a row, "Check with your coach" is also
+  added under any call that wins over it, except Stop throwing. A very sore athlete is often
+  one who threw yesterday.
 - A **low day** is a recovery score under 50, which the app already counts as low. A day
   with no check-in breaks the run.
 - The new rules apply only once **today** is checked in. An old entry never triggers them.
@@ -83,9 +84,8 @@ New wording:
   was planned, and tell your coach."
 - **Very sore:** "You said you're very sore. Check with your coach before you throw today.
   They'll tell you what to drop down to."
-- **Low days in a row:** "That's 3 low recovery days in a row. Drop down a level: if today
-  was a max-effort day, make it a hybrid day. If it was a hybrid day, make it recovery. Tell
-  your coach."
+- **Low days in a row:** "That's 3 low recovery days in a row, so something needs to change.
+  Check with your coach before you throw today."
 - **One or two low days:** "Today's recovery score is low. One rough day is normal. Warm up,
   see how you feel, and adjust." Shown calmly, not as a warning.
 
