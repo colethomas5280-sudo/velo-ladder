@@ -68,7 +68,14 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "profile", label: "Profile" },
 ];
 
-export default function AthleteProfile({ athleteId }: { athleteId: string }) {
+export default function AthleteProfile({
+  athleteId,
+  openCheckin = false,
+}: {
+  athleteId: string;
+  /** Came from the reminder email: show Recovery and open today's form. */
+  openCheckin?: boolean;
+}) {
   const { data: me } = useSWR<Me>("/api/me", fetcher);
   const {
     data: athlete,
@@ -113,10 +120,22 @@ export default function AthleteProfile({ athleteId }: { athleteId: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [chartGroup, setChartGroup] =
     useState<Partial<Record<TrackerId, string>>>({});
-  const [section, setSection] = useState<SectionId>("progress");
+  const [section, setSection] = useState<SectionId>(
+    openCheckin ? "recovery" : "progress",
+  );
   const [recoveryModal, setRecoveryModal] = useState<
     RecoveryEntry | "new" | null
   >(null);
+  // Once, and only after the check-ins have loaded, so a day already logged
+  // is not opened as a blank new one.
+  const openedCheckin = useRef(false);
+  useEffect(() => {
+    if (!openCheckin || openedCheckin.current || !recoveryData) return;
+    openedCheckin.current = true;
+    if (!recoveryData.some((e) => e.date === todayISO()))
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- opens once, on arrival
+      setRecoveryModal("new");
+  }, [openCheckin, recoveryData]);
   const [saving, setSaving] = useState(false);
   /** Shown inside the pop-up and kept there until the next attempt — a save
    *  failure must never be a toast the athlete can miss behind the modal. */
