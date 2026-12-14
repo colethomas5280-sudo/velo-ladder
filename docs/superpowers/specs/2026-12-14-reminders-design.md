@@ -1,7 +1,7 @@
 # Email reminders — design
 
 **Date:** 2026-12-14
-**Status:** waiting for Cole's review
+**Status:** implemented 2026-12-14
 **Builds on:** the invite email (`lib/email.ts`), the invite/join flow (`lib/data.ts`
 `createInvite` / `consumeInvite`), recovery check-ins (`recovery_entries`)
 

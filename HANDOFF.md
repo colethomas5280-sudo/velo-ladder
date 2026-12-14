@@ -904,6 +904,32 @@ the active tab. "Save Jake Bell only" uses the full name too. Before this the ta
 "Jake" (velocity) or "Jake B." (tests), so two athletes sharing a first name could be
 mixed up. The tab strip wraps, so long names are fine.
 
+## Email reminders
+
+Two Vercel Cron jobs (`vercel.json`), each once a day. Hobby only promises the hour, so
+each can fire anywhere within it, and Denver time shifts with daylight saving.
+
+| Job | UTC | Denver |
+|---|---|---|
+| `/api/cron/reminders` (athletes) | 18:00 | noon-1 PM summer, 11-noon winter |
+| `/api/cron/coach-digest` (coaches) | 21:00 | 3-4 PM summer, 2-3 PM winter |
+
+- **`CRON_SECRET`** (16+ characters) guards both. Without it both answer 401 and nothing is
+  ever sent. Vercel reads it at build time, so changing it needs a redeploy.
+- **Daily reminder:** switch on (roster column), not archived, account set up, has an email,
+  no check-in dated today in Denver. Re-checked just before each send.
+- **Unclaimed accounts:** days 3, 7 and 14 after the invite, keeping the same link and
+  extending it 14 days. A new invite restarts the count.
+- **Claims:** one `reminder_sends` row per athlete, kind and Denver day, so a run delivered
+  twice emails nobody twice. Cap 70 a day, unclaimed first.
+- **Coach list:** to every address in `COACH_EMAILS`, once a day (`coach_digests`), counts
+  only in the subject. Nobody switched on means no email.
+- **Stop link:** signed with `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every stop link
+  already sent**, so rotate it before the first reminder or accept that.
+- **A corrected email kills the old invite link** for an athlete who has not set up yet.
+- **Homepage line** shows what the last athlete run did, and warns after 36 hours.
+- Run `/api/setup` right after any deploy that adds a table or column here.
+
 ## Local development
 
 Node is installed via **nvm** (`~/.nvm`, Node v24). If `node` isn't found, run:
@@ -932,6 +958,7 @@ npm run dev
 | `COACH_EMAILS` | `cole@fastcolorado.com` (comma-separated for multiple coaches) |
 | `COACH_PASSWORD` | shared coach password |
 | `SETUP_KEY` | random string, used for `/api/setup` |
+| `CRON_SECRET` | 16+ characters, guards the two scheduled email jobs |
 
 ---
 
