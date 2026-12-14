@@ -112,7 +112,85 @@ function velocityWins(input: WinsInput): Win[] {
   return wins;
 }
 
+/* ---------------- body weight ---------------- */
+
+export const WEIGHT_STEP = 5;
+const START_DAYS = 14;
+const WEIGH_INS = 3;
+
+type WeighIn = { date: string; lb: number };
+
+const mean = (a: WeighIn[]) => a.reduce((n, w) => n + w.lb, 0) / a.length;
+const between = (a: WeighIn[], first: string, last: string) =>
+  a.filter((w) => w.date >= first && w.date <= last);
+const byDate = (a: WeighIn[]) => [...a].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+
+/** The average of the first 14 days that hold at least 3 weigh-ins. */
+export function startingWeight(weighIns: WeighIn[]): number | null {
+  const sorted = byDate(weighIns);
+  for (const from of sorted) {
+    const window = between(sorted, from.date, shiftDate(from.date, START_DAYS - 1));
+    if (window.length >= WEIGH_INS) return mean(window);
+  }
+  return null;
+}
+
+/** The last Sunday before `today`: the end of the last full Monday to Sunday week. */
+export function lastSunday(today: string): string {
+  const day = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 is Sunday
+  return shiftDate(today, -(((day + 6) % 7) + 1));
+}
+
+/** The average of the Monday to Sunday week ending on `sunday`, or null when thin. */
+function weekAverage(weighIns: WeighIn[], sunday: string): number | null {
+  const week = between(weighIns, shiftDate(sunday, -6), sunday);
+  return week.length >= WEIGH_INS ? mean(week) : null;
+}
+
+/** The latest full week that has enough weigh-ins to be judged. */
+export function currentWeight(weighIns: WeighIn[], today: string): number | null {
+  const first = byDate(weighIns)[0]?.date;
+  if (!first) return null;
+  for (let sunday = lastSunday(today); sunday >= first; sunday = shiftDate(sunday, -7)) {
+    const avg = weekAverage(weighIns, sunday);
+    if (avg != null) return avg;
+  }
+  return null;
+}
+
+/** How many whole 5 lb steps a week sits over the start, in pounds. */
+const milestone = (avg: number, start: number) =>
+  Math.max(0, Math.floor(round1(avg - start) / WEIGHT_STEP) * WEIGHT_STEP);
+
+function weightWins(input: WinsInput): Win[] {
+  if (!input.celebrateWeightGain) return [];
+  const start = startingWeight(input.weighIns);
+  if (start == null) return [];
+  const sunday = lastSunday(input.today);
+  if (sunday < input.launch) return [];
+  const now = weekAverage(input.weighIns, sunday);
+  if (now == null) return [];
+  const reached = milestone(now, start);
+
+  // Milestones met before launch are part of the starting line.
+  let before = 0;
+  const first = byDate(input.weighIns)[0].date;
+  for (let s = lastSunday(input.launch); s >= first; s = shiftDate(s, -7)) {
+    const avg = weekAverage(input.weighIns, s);
+    if (avg != null) before = Math.max(before, milestone(avg, start));
+  }
+
+  if (reached <= Math.max(before, highestMark(input.marks, "weight") ?? 0)) return [];
+  return [{
+    id: winId("weight", reached),
+    metric: "weight",
+    value: reached,
+    date: sunday,
+    line: `Body weight up ${reached} lb: ${start.toFixed(1)} to ${now.toFixed(1)} lb`,
+  }];
+}
+
 /** Every win still to offer, velocity first with the 5 oz ball at the top. */
 export function pendingWins(input: WinsInput): Win[] {
-  return velocityWins(input);
+  return [...velocityWins(input), ...weightWins(input)];
 }

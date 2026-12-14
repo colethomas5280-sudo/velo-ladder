@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingWins, type WinsInput } from "@/lib/wins";
+import { currentWeight, lastSunday, pendingWins, startingWeight, type WinsInput } from "@/lib/wins";
 import type { TrainingSession } from "@/lib/types";
 
 const LAUNCH = "2026-12-14";
@@ -106,4 +106,57 @@ test("a corrected typo disappears, and the win is dated when it happened", () =>
   assert.deepEqual(lines({ sessions: [before, { ...typo, throws: { m5: [99, 83] } }] }), []);
   const [win] = pendingWins(input({ sessions: [before, typo, mound("2026-12-27", { m5: [96] })] }));
   assert.equal(win.date, "2026-12-20");
+});
+
+/* ---------------- body weight ---------------- */
+
+const on = (lb: number, ...dates: string[]) => dates.map((date) => ({ date, lb }));
+// Three weigh-ins in November set the start at 150.
+const START = on(150, "2026-11-02", "2026-11-04", "2026-11-06");
+// 2027-01-20 is a Wednesday, so the last full week is Jan 11 to 17.
+const lastWeek = (lb: number) => on(lb, "2027-01-11", "2027-01-13", "2027-01-17");
+
+test("the last full week runs Monday to Sunday", () => {
+  assert.equal(lastSunday("2027-01-20"), "2027-01-17");
+  assert.equal(lastSunday("2027-01-18"), "2027-01-17", "Monday");
+  assert.equal(lastSunday("2027-01-17"), "2027-01-10", "Sunday is not over yet");
+});
+
+test("starting weight is the first 14 days holding three weigh-ins", () => {
+  assert.equal(startingWeight(on(150, "2026-10-01", "2026-10-20")), null);
+  const late = [...on(200, "2026-10-01"), ...on(150, "2026-11-02", "2026-11-09", "2026-11-15")];
+  assert.equal(startingWeight(late), 150, "the lone October weigh-in starts no window");
+  assert.equal(startingWeight(on(150, "2026-11-01", "2026-11-07", "2026-11-15")), null, "day 15 is outside");
+});
+
+test("each further 5 lb over the start is a win", () => {
+  assert.deepEqual(lines({ weighIns: [...START, ...lastWeek(155)] }), [
+    "Body weight up 5 lb: 150.0 to 155.0 lb",
+  ]);
+  assert.deepEqual(lines({ weighIns: [...START, ...lastWeek(154.9)] }), []);
+  assert.equal(pendingWins(input({ weighIns: [...START, ...lastWeek(166)] }))[0].value, 15);
+});
+
+test("a week with fewer than three weigh-ins is not judged", () => {
+  const thin = on(160, "2027-01-11", "2027-01-13");
+  assert.deepEqual(lines({ weighIns: [...START, ...thin] }), []);
+  assert.equal(currentWeight([...START, ...thin], "2027-01-20"), 150, "the last judged week stands");
+});
+
+test("a milestone is announced once, even after a dip", () => {
+  const weighIns = [...START, ...lastWeek(156)];
+  assert.deepEqual(lines({ weighIns, marks: [{ metric: "weight", value: 5 }] }), []);
+  assert.deepEqual(lines({ weighIns, marks: [{ metric: "weight", value: 10 }] }), []);
+});
+
+test("milestones reached before launch are never announced", () => {
+  const before = on(156, "2026-11-30", "2026-12-02", "2026-12-04");
+  assert.deepEqual(lines({ weighIns: [...START, ...before, ...lastWeek(157)] }), []);
+  assert.equal(pendingWins(input({ weighIns: [...START, ...before, ...lastWeek(161)] }))[0].value, 10);
+});
+
+test("switched off means no weight win, and switched on offers only the highest", () => {
+  const weighIns = [...START, ...lastWeek(166)];
+  assert.deepEqual(lines({ weighIns, celebrateWeightGain: false }), []);
+  assert.equal(lines({ weighIns }).length, 1);
 });
