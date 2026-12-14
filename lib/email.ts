@@ -110,6 +110,7 @@ function replyTo(): string | null {
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || "there";
 const signoffHtml = `<p>${SIGNATURE.map(esc).join("<br>")}</p>`;
+const list = (items: string[]) => `<ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const link = (url: string) => `<p><a href="${esc(url)}">${esc(url)}</a></p>`;
 
 export function checkinReminderContent(name: string, checkinUrl: string, stopUrl: string) {
@@ -282,4 +283,76 @@ export function coachDigestContent(d: CoachDigest) {
 
 export function sendCoachDigest(to: string, d: CoachDigest): Promise<EmailResult> {
   return deliver(to, coachDigestContent(d));
+}
+
+export type WinsEmail = { note: string; lines: string[]; url: string };
+
+/** The congratulation the coach approves. His own line, if any, goes on top. */
+export function winsEmailContent(name: string, w: WinsEmail) {
+  const first = firstName(name);
+  const note = w.note.trim();
+  const text =
+    [
+      `Hi ${first},`,
+      note,
+      "Here's what you've improved:",
+      w.lines.map((l) => `- ${l}`).join("\n"),
+      `See your progress since day one:\n${w.url}`,
+      SIGNATURE.join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  const html =
+    `<p>Hi ${esc(first)},</p>` +
+    (note ? `<p>${esc(note).replace(/\n/g, "<br>")}</p>` : "") +
+    `<p>Here&rsquo;s what you&rsquo;ve improved:</p>` +
+    list(w.lines) +
+    `<p>See your progress since day one:</p>` +
+    link(w.url) +
+    signoffHtml;
+  return { subject: "You're making progress", text, html };
+}
+
+export type MonthlyEmail = {
+  /** "October" */
+  month: string;
+  wins: string[];
+  sessions: number;
+  checkins: number;
+  url: string;
+};
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+export function monthlyEmailContent(name: string, m: MonthlyEmail) {
+  const first = firstName(name);
+  const work = [`${count(m.sessions, "session")} logged`, `${count(m.checkins, "check-in")} logged`];
+  const text =
+    [
+      `Hi ${first},`,
+      `Here's your ${m.month}:`,
+      work.map((l) => `- ${l}`).join("\n"),
+      m.wins.length ? `Your wins:\n${m.wins.map((l) => `- ${l}`).join("\n")}` : "",
+      `See where you started and where you are:\n${m.url}`,
+      SIGNATURE.join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  const html =
+    `<p>Hi ${esc(first)},</p>` +
+    `<p>Here&rsquo;s your ${esc(m.month)}:</p>` +
+    list(work) +
+    (m.wins.length ? `<p>Your wins:</p>${list(m.wins)}` : "") +
+    `<p>See where you started and where you are:</p>` +
+    link(m.url) +
+    signoffHtml;
+  return { subject: `Your ${m.month} in Velo Ladder`, text, html };
+}
+
+export function sendWinsEmail(to: string, name: string, w: WinsEmail): Promise<EmailResult> {
+  return deliver(to, winsEmailContent(name, w));
+}
+
+export function sendMonthlyEmail(to: string, name: string, m: MonthlyEmail): Promise<EmailResult> {
+  return deliver(to, monthlyEmailContent(name, m));
 }
