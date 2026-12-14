@@ -7,6 +7,8 @@ import {
   sendInviteEmail,
   resetEmailContent,
   sendResetEmail,
+  sendCheckinReminder,
+  sendUnclaimedReminder,
 } from "@/lib/email";
 
 /* ------------------------------------------------------------------ *
@@ -240,4 +242,42 @@ test("sendResetEmail is a value when not configured, refuses a bad address, and 
   const r = await sendResetEmail("kid@school.org", "J", "https://x.test/r");
   assert.ok(!r.sent && r.reason === "send_failed");
   assert.match(!r.sent ? (r.detail ?? "") : "", /domain is not verified/);
+});
+
+const LINKS = {
+  checkinUrl: "https://velo.test/checkin?a=a1",
+  stopUrl: "https://velo.test/reminders/stop/a1.sig",
+  oneClickUrl: "https://velo.test/api/reminders/stop?token=a1.sig",
+};
+
+test("the check-in reminder greets by first name, links the form and the way out", async () => {
+  const r = await sendCheckinReminder("kid@x.test", "Jake Bell", LINKS);
+  assert.equal(r.sent, true);
+  const body = calls[0].body as { subject: string; text: string; html: string; to: string[]; headers: Record<string, string> };
+  assert.deepEqual(body.to, ["kid@x.test"]);
+  assert.equal(body.subject, "Log your recovery check-in");
+  assert.ok(body.text.startsWith("Hi Jake,\n\nQuick one: log today's recovery check-in. It takes under a minute."));
+  assert.ok(body.text.includes(LINKS.checkinUrl));
+  assert.ok(body.text.includes(`Don't want these? Stop them here: ${LINKS.stopUrl}`));
+  assert.ok(body.html.includes(`href="${LINKS.checkinUrl}"`));
+  assert.ok(body.html.includes(`href="${LINKS.stopUrl}"`));
+  assert.deepEqual(body.headers, {
+    "List-Unsubscribe": `<${LINKS.oneClickUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  });
+});
+
+test("the unclaimed reminder carries the sign-up link and no unsubscribe headers", async () => {
+  await sendUnclaimedReminder("kid@x.test", "Jake Bell", "https://velo.test/join/abc");
+  const body = calls[0].body as { subject: string; text: string; headers?: unknown };
+  assert.equal(body.subject, "Your Velo Ladder login is waiting");
+  assert.ok(body.text.includes("Your Velo Ladder account is ready but not set up yet."));
+  assert.ok(body.text.includes("https://velo.test/join/abc"));
+  assert.ok(body.text.includes("The link works once and expires in 14 days."));
+  assert.equal("headers" in body, false);
+});
+
+test("a name with markup in it cannot become markup in a reminder", async () => {
+  await sendCheckinReminder("kid@x.test", "<b>Jake</b> Bell", LINKS);
+  assert.ok(!(calls[0].body.html as string).includes("<b>"));
 });
