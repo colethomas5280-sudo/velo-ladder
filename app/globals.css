@@ -1379,6 +1379,14 @@ table.roster-table {
 .dash {
   padding-bottom: 60px;
 }
+.reminder-status {
+  margin: 0 2px 12px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.reminder-status.warn {
+  color: var(--bad);
+}
 .snapshot {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

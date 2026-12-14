@@ -29,6 +29,7 @@ const EMPTY: DashboardData = {
   activity: [],
   setbacks: [],
   snapshot: { athletes: 0, sessionsThisWeek: 0, activeThisWeek: 0, prsThisWeek: 0 },
+  reminders: null,
 };
 
 beforeEach(() => {

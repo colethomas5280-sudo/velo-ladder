@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { isoDate, listOpenSetbacks } from "@/lib/data";
+import { lastReminderRun, type ReminderStatus } from "@/lib/reminders";
 import { RECENT_DAYS, STALE_DAYS, type TrackerId, type Throws } from "@/lib/types";
 import { TRACKERS, TRACKER_IDS, sBestG, todayISO } from "@/lib/velo";
 
@@ -58,6 +59,7 @@ export interface DashboardData {
     activeThisWeek: number;
     prsThisWeek: number;
   };
+  reminders: ReminderStatus | null;
 }
 
 
@@ -230,5 +232,6 @@ export async function getDashboard(): Promise<DashboardData> {
       activeThisWeek: new Set(thisWeek.map((s) => s.athleteId)).size,
       prsThisWeek,
     },
+    reminders: await lastReminderRun(),
   };
 }

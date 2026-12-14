@@ -14,6 +14,7 @@ import CustomizeDashboard, {
   useWidgets,
 } from "./CustomizeDashboard";
 import QuickStart from "./QuickStart";
+import ReminderStatusLine from "./ReminderStatusLine";
 import { useScreeningDue, screeningDueLabel } from "./RetestPrompt";
 
 export default function Dashboard() {
@@ -43,6 +44,8 @@ export default function Dashboard() {
 
       {data && (
         <>
+          <ReminderStatusLine status={data.reminders} />
+
           {shown("snapshot") && <Snapshot data={data} />}
 
           {(shown("leaderboard") || shown("prs") || shown("setbacks")) && (
