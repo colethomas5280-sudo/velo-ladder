@@ -43,7 +43,12 @@ From the weight in daily check-ins.
   is announced once, even if the weight dips and comes back.
 - Judged once a week, so at most one weight win per athlete per week.
 
-Cole skips the ones for athletes who are not meant to gain.
+**Celebrate weight gain** is a switch per athlete, on the roster beside "Daily reminder".
+It is **on by default**, since most of Cole's athletes are underweight, and only the coach
+can set it. Off means no weight wins for that athlete; velocity and screen wins still
+appear. Turning it back on offers only the highest milestone reached, not each one missed.
+The switch also hides body weight from that athlete's monthly email, so nothing
+congratulates a gain that was not wanted.
 
 ### Screens
 
@@ -97,6 +102,7 @@ day. Anything over stays waiting, and the homepage says so.
 
 ## Database (schema v32)
 
+- `athletes.celebrate_weight_gain`: boolean, on by default
 - `progress_marks`: athlete, metric (for example `velo:mound:5:top`, `weight`,
   `screen:{test}:{date}`), value, status (`sent` or `skipped`), time
 - `progress_sends`: athlete, kind (`wins` or `monthly`), period, date, for the daily limit
