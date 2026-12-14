@@ -1429,6 +1429,10 @@ table.roster-table {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
+.wins-list li > span:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .wins-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1438,9 +1442,21 @@ table.roster-table {
 .wins-actions .tin {
   flex: 1 1 220px;
   min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
 }
 .since > * {
   margin-bottom: 12px;
+}
+/* Five columns have to fit a phone without sliding. */
+.since th,
+.since td {
+  padding-left: 4px;
+  padding-right: 4px;
 }
 .mail-preview {
   flex-basis: 100%;
