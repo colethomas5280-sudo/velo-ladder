@@ -108,10 +108,55 @@ function replyTo(): string | null {
   return first && isEmailAddress(first) ? first : null;
 }
 
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || "there";
+const signoffHtml = `<p>${SIGNATURE.map(esc).join("<br>")}</p>`;
+const link = (url: string) => `<p><a href="${esc(url)}">${esc(url)}</a></p>`;
+
+export function checkinReminderContent(name: string, checkinUrl: string, stopUrl: string) {
+  const first = firstName(name);
+  const text =
+    `Hi ${first},\n\n` +
+    `Quick one: log today's recovery check-in. It takes under a minute.\n\n` +
+    `${checkinUrl}\n\n` +
+    `${SIGNATURE.join("\n")}\n\n` +
+    `Don't want these? Stop them here: ${stopUrl}`;
+  const html =
+    `<p>Hi ${esc(first)},</p>` +
+    `<p>Quick one: log today&rsquo;s recovery check-in. It takes under a minute.</p>` +
+    link(checkinUrl) +
+    signoffHtml +
+    `<p style="font-size:12px;color:#666">Don&rsquo;t want these? ` +
+    `<a href="${esc(stopUrl)}">Stop them here</a>.</p>`;
+  return { subject: "Log your recovery check-in", text, html };
+}
+
+export function unclaimedReminderContent(name: string, url: string) {
+  const first = firstName(name);
+  const text =
+    `Hi ${first},\n\n` +
+    `Coach Cole here. Your Velo Ladder account is ready but not set up yet. ` +
+    `It's where we track your velocity and recovery.\n\n` +
+    `Set your password here:\n\n${url}\n\n` +
+    `The link works once and expires in 14 days. If you weren't expecting this, ` +
+    `you can ignore it, or reply and let me know.\n\n` +
+    SIGNATURE.join("\n");
+  const html =
+    `<p>Hi ${esc(first)},</p>` +
+    `<p>Coach Cole here. Your Velo Ladder account is ready but not set up yet. ` +
+    `It&rsquo;s where we track your velocity and recovery.</p>` +
+    `<p>Set your password here:</p>` +
+    link(url) +
+    `<p>The link works once and expires in 14 days. If you weren&rsquo;t expecting ` +
+    `this, you can ignore it, or reply and let me know.</p>` +
+    signoffHtml;
+  return { subject: "Your Velo Ladder login is waiting", text, html };
+}
+
 /** Everything both emails share: the gate, the address check and the Resend call. */
 async function deliver(
   to: string,
   content: { subject: string; text: string; html: string },
+  headers?: Record<string, string>,
 ): Promise<EmailResult> {
   const c = creds();
   if (!c) return { sent: false, reason: "not_configured" };
@@ -133,6 +178,7 @@ async function deliver(
         text: content.text,
         html: content.html,
         ...(reply ? { reply_to: reply } : {}),
+        ...(headers ? { headers } : {}),
       }),
     });
     if (!res.ok) {
@@ -165,4 +211,21 @@ export function sendInviteEmail(to: string, name: string, url: string): Promise<
 /** Never throws: a failed email must not cost the caller the answer it owes. */
 export function sendResetEmail(to: string, name: string, url: string): Promise<EmailResult> {
   return deliver(to, resetEmailContent(name, url));
+}
+
+/** Carries the one-click unsubscribe headers, so mail clients can offer their own stop button. */
+export function sendCheckinReminder(
+  to: string,
+  name: string,
+  links: { checkinUrl: string; stopUrl: string; oneClickUrl: string },
+): Promise<EmailResult> {
+  return deliver(to, checkinReminderContent(name, links.checkinUrl, links.stopUrl), {
+    "List-Unsubscribe": `<${links.oneClickUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  });
+}
+
+/** Never throws. No unsubscribe headers: this one is a sign-up nudge, not a recurring mail. */
+export function sendUnclaimedReminder(to: string, name: string, url: string): Promise<EmailResult> {
+  return deliver(to, unclaimedReminderContent(name, url));
 }
