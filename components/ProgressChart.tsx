@@ -127,9 +127,11 @@ export default function ProgressChart({
       const grid = token("--line");
       const chalk = token("--chalk");
       const panel = token("--panel");
+      // A canvas cannot read CSS variables, so the family is looked up here.
+      const family = token("--font-body") || "sans-serif";
 
       g.clearRect(0, 0, W, H);
-      g.font = "11px var(--font-mono), monospace";
+      g.font = `11px ${family}`;
       g.textBaseline = "alphabetic";
 
       const days = w.days;
@@ -251,9 +253,9 @@ export default function ProgressChart({
           const last = pts[pts.length - 1];
           g.fillStyle = color;
           g.textAlign = "left";
-          g.font = "600 11px var(--font-mono), monospace";
+          g.font = `600 11px ${family}`;
           g.fillText(fmt(last.v), W - P.r + 6, Y(last.v) + 3.5);
-          g.font = "11px var(--font-mono), monospace";
+          g.font = `11px ${family}`;
         }
       }
 
