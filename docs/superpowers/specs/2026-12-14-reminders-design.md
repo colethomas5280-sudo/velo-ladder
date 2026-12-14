@@ -117,8 +117,8 @@ to send someone to another site.
 
 **The stop link** is `/reminders/stop/{token}`. The token is the athlete's id signed with
 `AUTH_SECRET` (HMAC), so it cannot be guessed or altered, and it can do one thing: turn
-that athlete's daily reminder emails: it sets their opt-out and leaves the coach's switch
-alone. The page asks for one click of a button, because email scanners open links on
+off that athlete's daily reminder emails. It sets their opt-out and leaves the coach's
+switch alone. The page asks for one click of a button, because email scanners open links on
 their own and opening it must change nothing. The email
 also carries the standard one-click unsubscribe headers, which show Gmail's own
 **Unsubscribe** button and help keep the mail out of spam.

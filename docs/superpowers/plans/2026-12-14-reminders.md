@@ -2222,6 +2222,6 @@ export async function GET(request: Request) {
 
 1. On the homepage, check the pending-invite list and remove test or old athletes on the Athletes page. Everyone left with an email will be emailed on day 3.
 2. In Vercel, add `CRON_SECRET` (at least 16 characters, type Secret) **before** pushing.
-3. Push from GitHub Desktop, wait for the deploy, then run setup at once. Expect `schemaVersion: 31`, `unlocked: []`.
+3. Push from GitHub Desktop, wait for the deploy, then run setup at once. Expect `schemaVersion: 32`, `coach_digests: true`, `unlocked: []`.
 4. Tick **Daily reminder** for a test athlete on your second email address first.
 5. In Vercel's Cron Jobs settings, press **Run** if the button is there. Otherwise wait until around noon and read the homepage line.
