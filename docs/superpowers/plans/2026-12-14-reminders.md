@@ -24,6 +24,7 @@
 - One test file: `node --import tsx --test --test-reporter=spec --experimental-test-module-mocks <file>`
 - Full gate: `rm -rf .next/static .next/server && npm run verify`
 - Every commit message ends with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Commit on local `main`; Cole pushes.
+- Each commit step stages that task's **Files** and nothing else.
 - Back a file up with `cp` before a mutation check; never `git checkout` a file with uncommitted work.
 
 ---
@@ -1334,20 +1335,19 @@ export async function GET(request: Request) {
 ### Task 7: The check-in link and the return after sign-in
 
 **Files:**
-- Create: `lib/safeNext.ts`, `lib/safeNext.test.ts`, `app/checkin/page.tsx`, `lib/checkinPage.test.ts`
+- Create: `lib/checkin.ts`, `lib/checkin.test.ts`, `app/checkin/page.tsx`
 - Modify: `app/login/page.tsx`, `components/LoginForm.tsx`
 
 **Interfaces:**
-- Produces: `safeNext(v: unknown): string`; `LoginForm` prop `next?: string` (default `"/"`). `/checkin?a={id}` redirects a signed-in athlete to `/athletes/{id}?checkin=1`.
+- Produces: `safeNext(v: unknown): string`, `checkinDestination(scope: Scope | null, athleteId?: string): string`; `LoginForm` prop `next?: string` (default `"/"`). `/checkin?a={id}` sends a signed-in athlete to `/athletes/{id}?checkin=1`.
 
-- [ ] **Step 1: Write the failing tests**
-
-`lib/safeNext.test.ts`:
+- [ ] **Step 1: Write the failing test** (`lib/checkin.test.ts`)
 
 ```ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { safeNext } from "@/lib/safeNext";
+import { safeNext, checkinDestination } from "@/lib/checkin";
+import type { Scope } from "@/lib/types";
 
 test("only the check-in address survives a sign-in; everything else goes home", () => {
   assert.equal(safeNext("/checkin"), "/checkin");
@@ -1358,67 +1358,50 @@ test("only the check-in address survives a sign-in; everything else goes home", 
   ])
     assert.equal(safeNext(bad), "/", String(bad));
 });
-```
 
-`lib/checkinPage.test.ts`:
+const athlete: Scope = { role: "athlete", email: "p@x.test", athleteIds: ["kid-1", "kid-2"] };
 
-```ts
-import { test, before, mock } from "node:test";
-import assert from "node:assert/strict";
-
-let scope: { role: string; athleteIds: string[] } | null = null;
-mock.module("@/lib/scope", {
-  exports: { getScope: async () => scope },
-} as Parameters<typeof mock.module>[1]);
-mock.module("next/navigation", {
-  exports: {
-    redirect: (to: string) => {
-      throw new Error(`redirect:${to}`);
-    },
-  },
-} as Parameters<typeof mock.module>[1]);
-
-let Page: (p: { searchParams: Promise<{ a?: string }> }) => Promise<unknown>;
-before(async () => {
-  Page = (await import("../app/checkin/page")).default as unknown as typeof Page;
-});
-const to = (a?: string) =>
-  Page({ searchParams: Promise.resolve({ a }) }).then(
-    () => "no redirect",
-    (e: Error) => e.message.replace("redirect:", ""),
-  );
-
-test("signed out goes to sign in and comes back", async () => {
-  scope = null;
-  assert.equal(await to("kid-2"), "/login?next=%2Fcheckin%3Fa%3Dkid-2");
-  assert.equal(await to(), "/login?next=%2Fcheckin");
+test("signed out goes to sign in and comes back", () => {
+  assert.equal(checkinDestination(null, "kid-2"), "/login?next=%2Fcheckin%3Fa%3Dkid-2");
+  assert.equal(checkinDestination(null), "/login?next=%2Fcheckin");
 });
 
-test("an athlete lands on the check-in the email was about", async () => {
-  scope = { role: "athlete", athleteIds: ["kid-1", "kid-2"] };
-  assert.equal(await to("kid-2"), "/athletes/kid-2?checkin=1");
-  assert.equal(await to(), "/athletes/kid-1?checkin=1");
-  assert.equal(await to("someone-else"), "/athletes/kid-1?checkin=1", "never another family's athlete");
+test("an athlete lands on the check-in the email was about", () => {
+  assert.equal(checkinDestination(athlete, "kid-2"), "/athletes/kid-2?checkin=1");
+  assert.equal(checkinDestination(athlete), "/athletes/kid-1?checkin=1");
+  assert.equal(checkinDestination(athlete, "someone-else"), "/athletes/kid-1?checkin=1", "never another family's athlete");
 });
 
-test("a coach or an unknown account goes home", async () => {
-  scope = { role: "coach", athleteIds: [] };
-  assert.equal(await to("kid-1"), "/");
+test("a coach or an unknown account goes home", () => {
+  assert.equal(checkinDestination({ role: "coach", email: "c@x.test", athleteIds: [] }, "kid-1"), "/");
+  assert.equal(checkinDestination({ role: "none", email: "n@x.test", athleteIds: [] }), "/");
 });
 ```
 
-- [ ] **Step 2: Run both, confirm they fail**
+- [ ] **Step 2: Run it, confirm it fails**
 - [ ] **Step 3: Implement**
 
-`lib/safeNext.ts`:
+`lib/checkin.ts`:
 
 ```ts
+import type { Scope } from "@/lib/types";
+
 /*
  * Where to go after signing in. Only the check-in link is honoured, matched
  * whole, so the login page can never be used to send someone to another site.
  */
 export function safeNext(v: unknown): string {
   return typeof v === "string" && /^\/checkin(\?a=[A-Za-z0-9-]+)?$/.test(v) ? v : "/";
+}
+
+/** Where the link in the daily reminder leads, for whoever opened it. */
+export function checkinDestination(scope: Scope | null, athleteId?: string): string {
+  if (!scope)
+    return `/login?next=${encodeURIComponent(athleteId ? `/checkin?a=${athleteId}` : "/checkin")}`;
+  if (scope.role !== "athlete" || !scope.athleteIds.length) return "/";
+  // Siblings can share a parent's address: the link says which one.
+  const id = athleteId && scope.athleteIds.includes(athleteId) ? athleteId : scope.athleteIds[0];
+  return `/athletes/${id}?checkin=1`;
 }
 ```
 
@@ -1427,25 +1410,17 @@ export function safeNext(v: unknown): string {
 ```tsx
 import { redirect } from "next/navigation";
 import { getScope } from "@/lib/scope";
+import { checkinDestination } from "@/lib/checkin";
 
 export const dynamic = "force-dynamic";
 
-/** The link in the daily reminder. */
 export default async function CheckinPage({
   searchParams,
 }: {
   searchParams: Promise<{ a?: string }>;
 }) {
   const { a } = await searchParams;
-  const scope = await getScope();
-  if (!scope)
-    redirect(`/login?next=${encodeURIComponent(a ? `/checkin?a=${a}` : "/checkin")}`);
-  if (scope.role === "athlete" && scope.athleteIds.length) {
-    // Siblings can share a parent's address: the link says which one.
-    const id = a && scope.athleteIds.includes(a) ? a : scope.athleteIds[0];
-    redirect(`/athletes/${id}?checkin=1`);
-  }
-  redirect("/");
+  redirect(checkinDestination(await getScope(), a));
 }
 ```
 
@@ -1455,7 +1430,7 @@ export default async function CheckinPage({
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import LoginForm from "@/components/LoginForm";
-import { safeNext } from "@/lib/safeNext";
+import { safeNext } from "@/lib/checkin";
 
 export const dynamic = "force-dynamic";
 
@@ -1475,9 +1450,9 @@ export default async function LoginPage({
 }
 ```
 
-`components/LoginForm.tsx`: signature becomes `export default function LoginForm({ next = "/" }: { next?: string })`, and `router.push("/")` becomes `router.push(next)`.
+`components/LoginForm.tsx`: the signature becomes `export default function LoginForm({ next = "/" }: { next?: string })`, and `router.push("/")` becomes `router.push(next)`.
 
-- [ ] **Step 4: Run both tests and `lib/clientSafe.test.ts`, confirm they pass**
+- [ ] **Step 4: Run the test and `lib/clientSafe.test.ts`, confirm they pass**
 - [ ] **Step 5: Commit** — `git commit -m "Check-in link that survives signing in"`
 
 ---
