@@ -763,6 +763,12 @@ CREATE TABLE IF NOT EXISTS reminder_runs (
   note         text NOT NULL DEFAULT ''
 );
 
+-- One row per day the coach's afternoon list went out.
+CREATE TABLE IF NOT EXISTS coach_digests (
+  sent_on    date PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- v30: lock every table against Supabase's web API. KEEP THIS BLOCK LAST.
 --
 -- Supabase serves the public schema over its own web API, and a table with row

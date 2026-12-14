@@ -9,6 +9,7 @@ import {
   sendResetEmail,
   sendCheckinReminder,
   sendUnclaimedReminder,
+  coachDigestContent,
 } from "@/lib/email";
 
 /* ------------------------------------------------------------------ *
@@ -280,4 +281,28 @@ test("the unclaimed reminder carries the sign-up link and no unsubscribe headers
 test("a name with markup in it cannot become markup in a reminder", async () => {
   await sendCheckinReminder("kid@x.test", "<b>Jake</b> Bell", LINKS);
   assert.ok(!(calls[0].body.html as string).includes("<b>"));
+});
+
+const DIGEST = { date: "2026-12-14", missing: ["Sam One", "Pat Two"], notSetUp: ["Lee <b>"], signedUp: 4, url: "https://velo.test/athletes" };
+
+test("the coach's list names who is missing, and keeps names out of the subject", () => {
+  const c = coachDigestContent(DIGEST);
+  assert.equal(c.subject, "Recovery check-ins: 2 still to log");
+  assert.ok(c.text.includes("Mon, Dec 14"));
+  assert.ok(c.text.includes("Not logged yet today:\n- Sam One\n- Pat Two"));
+  assert.ok(c.text.includes("Haven't set up their account:\n- Lee <b>"));
+  assert.ok(c.text.includes("https://velo.test/athletes"));
+  assert.ok(c.html.includes("Lee &lt;b&gt;") && !c.html.includes("Lee <b>"));
+});
+
+test("the coach's list on a good day, and when nobody has signed up", () => {
+  const all = coachDigestContent({ ...DIGEST, missing: [], notSetUp: [] });
+  assert.equal(all.subject, "Recovery check-ins: everyone has logged");
+  assert.ok(all.text.includes("Everyone has logged today."));
+  const some = coachDigestContent({ ...DIGEST, missing: [] });
+  assert.equal(some.subject, "Recovery check-ins: everyone signed up has logged");
+  assert.ok(some.text.includes("Everyone signed up has logged today."));
+  const none = coachDigestContent({ ...DIGEST, missing: [], signedUp: 0 });
+  assert.equal(none.subject, "Recovery check-ins: 1 still to set up");
+  assert.ok(!none.text.includes("has logged"));
 });

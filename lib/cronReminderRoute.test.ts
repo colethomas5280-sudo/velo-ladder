@@ -49,8 +49,12 @@ test("a wrong secret gets nothing, the right one runs the job", async () => {
   assert.equal(await runs(), 1);
 });
 
-test("vercel.json schedules this route once a day", () => {
+test("vercel.json schedules both jobs once a day", () => {
   const { crons } = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8"));
-  assert.deepEqual(crons, [{ path: "/api/cron/reminders", schedule: "0 18 * * *" }]);
-  assert.ok(existsSync(join(process.cwd(), "app", "api", "cron", "reminders", "route.ts")));
+  assert.deepEqual(crons, [
+    { path: "/api/cron/reminders", schedule: "0 18 * * *" },
+    { path: "/api/cron/coach-digest", schedule: "0 21 * * *" },
+  ]);
+  for (const dir of ["reminders", "coach-digest"])
+    assert.ok(existsSync(join(process.cwd(), "app", "api", "cron", dir, "route.ts")), dir);
 });

@@ -191,6 +191,7 @@ test("the schema applies to an empty database", async () => {
 
   assert.deepEqual(await tablesIn(db), [
     "athletes",
+    "coach_digests",
     "delivery_screens",
     "lift_sessions",
     "lifts",

@@ -229,3 +229,57 @@ export function sendCheckinReminder(
 export function sendUnclaimedReminder(to: string, name: string, url: string): Promise<EmailResult> {
   return deliver(to, unclaimedReminderContent(name, url));
 }
+
+export type CoachDigest = {
+  date: string;
+  missing: string[];
+  notSetUp: string[];
+  /** Switched-on athletes who have an account, logged or not. */
+  signedUp: number;
+  url: string;
+};
+
+/** The afternoon list. Names go in the body only, so a lock screen shows counts. */
+export function coachDigestContent(d: CoachDigest) {
+  const subject = d.missing.length
+    ? `Recovery check-ins: ${d.missing.length} still to log`
+    : !d.signedUp
+      ? `Recovery check-ins: ${d.notSetUp.length} still to set up`
+      : d.notSetUp.length
+        ? "Recovery check-ins: everyone signed up has logged"
+        : "Recovery check-ins: everyone has logged";
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric",
+  }).format(new Date(`${d.date}T12:00:00Z`));
+  const lists: [string, string[]][] = [
+    ["Not logged yet today", d.missing],
+    ["Haven't set up their account", d.notSetUp],
+  ];
+  const good =
+    d.missing.length || !d.signedUp
+      ? ""
+      : d.notSetUp.length
+        ? "Everyone signed up has logged today."
+        : "Everyone has logged today.";
+  const shown = lists.filter(([, names]) => names.length);
+  const text = [
+    day,
+    good,
+    ...shown.map(([title, names]) => `${title}:\n${names.map((x) => `- ${x}`).join("\n")}`),
+    d.url,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const html =
+    `<p>${esc(day)}</p>` +
+    (good ? `<p>${esc(good)}</p>` : "") +
+    shown
+      .map(([title, names]) => `<p>${esc(title)}:</p><ul>${names.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`)
+      .join("") +
+    `<p><a href="${esc(d.url)}">${esc(d.url)}</a></p>`;
+  return { subject, text, html };
+}
+
+export function sendCoachDigest(to: string, d: CoachDigest): Promise<EmailResult> {
+  return deliver(to, coachDigestContent(d));
+}
