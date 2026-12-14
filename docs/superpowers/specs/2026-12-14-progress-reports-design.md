@@ -17,15 +17,19 @@ nobody opens this to a backlog of old records.
 
 ### Velocity
 
-5 oz ball only, mound and pulldown kept separate. The first box of each column is the 80%
-primer and never counts, as everywhere else in the app.
+Every ball weight counts (3, 4, 5, 6 and 7 oz), mound and pulldown kept separate. "Progress
+is progress" (Cole). The first box of each column is the 80% primer and never counts, as
+everywhere else in the app.
 
-- **New top speed:** higher than every earlier 5 oz throw on that tracker.
-- **New best average:** a session's 5 oz average beats every earlier session's. A session
-  needs at least 3 counted 5 oz throws to have an average.
+- **New top speed:** higher than every earlier throw with that ball on that tracker.
+- **New best average:** a session's average with a ball beats every earlier session's. A
+  session needs at least 3 counted throws with that ball to have an average.
+
+Any gain counts, as long as it shows at one decimal place. Several gains from one session
+go in the same email, 5 oz first.
 
 Each shows both numbers and the gain in mph and percent: "84.2 to 86.0, up 1.8 mph (2.1%)".
-An athlete's first session on a tracker is their starting point, not a win.
+An athlete's first session with a ball on a tracker is their starting point, not a win.
 
 ### Body weight
 
@@ -69,7 +73,7 @@ athlete's remaining wins as one message.
 
 | Section | Shows |
 |---|---|
-| Velocity | Each tracker: starting and best top speed and average at 5 oz, then the other ball weights |
+| Velocity | Each tracker and ball weight, 5 oz first: starting and best top speed and average |
 | Body weight | Starting weight and current weekly average |
 | Movement | Tests cleared since the first screen |
 | Pitching Inhibitors | Those cleared since the first assessment |
@@ -93,7 +97,7 @@ day. Anything over stays waiting, and the homepage says so.
 
 ## Database (schema v32)
 
-- `progress_marks`: athlete, metric (for example `velo:mound:top`, `weight`,
+- `progress_marks`: athlete, metric (for example `velo:mound:5:top`, `weight`,
   `screen:{test}:{date}`), value, status (`sent` or `skipped`), time
 - `progress_sends`: athlete, kind (`wins` or `monthly`), period, date, for the daily limit
   and so a month is never sent twice
