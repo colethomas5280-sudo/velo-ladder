@@ -84,7 +84,7 @@ New wording:
   was planned, and tell your coach."
 - **Very sore:** "You said you're very sore. Check with your coach before you throw today.
   They'll tell you what to drop down to."
-- **Low days in a row:** "That's 3 low recovery days in a row, so something needs to change.
+- **Low days in a row:** "That's 3 low recovery days in a row.
   Check with your coach before you throw today."
 - **One or two low days:** "Today's recovery score is low. One rough day is normal. Warm up,
   see how you feel, and adjust." Shown calmly, not as a warning.
