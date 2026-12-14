@@ -46,6 +46,11 @@ The app already tells athletes to stop or ease off from Cole's arm protocol
 (`lib/setback.ts`). Two rules are added to that same function, so the Today screen and the
 profile can never give different answers.
 
+**Backing off means dropping one level from what was planned** (Cole): a max-effort day
+becomes a hybrid day, and a hybrid day becomes recovery. The one exception is "Extremely
+sore", which is always recovery. The app does not know the plan yet, so the message tells the
+athlete how to step down.
+
 The first rule that applies wins:
 
 | When | Title | Status |
@@ -54,11 +59,13 @@ The first rule that applies wins:
 | Open pain flag, pain does not limit | Recovery day | Exists |
 | Open velocity-drop flag | Deload week | Exists |
 | Sore arm long enough to have escalated | Take the day off, or Recovery day | Exists |
-| General soreness "Very sore" or "Extremely sore" | Back off today | New |
-| Three or more low days in a row | Back off today | New |
-| Arm very sore | Recovery day, or Your call on intensity | Exists |
+| General soreness "Extremely sore" | Recovery day | New |
+| Arm very sore, first day | Recovery day | Exists |
+| Threw yesterday, arm not sore | Recovery day | Exists |
+| General soreness "Very sore" | Step down a level | New |
+| Three or more low days in a row | Step down a level | New |
+| Arm very sore, second day | Your call on intensity | Exists |
 | Arm a little sore | Hybrid day | Exists |
-| Threw yesterday | Recovery day | Exists |
 | Today is a low day | Listen to your body | New |
 | Otherwise | Green light | Exists |
 
@@ -70,10 +77,13 @@ The first rule that applies wins:
 
 New wording:
 
-- **Very sore:** "You said you're very sore. No max-effort throwing today: recovery work
-  only, and tell your coach."
-- **Low days in a row:** "That's 3 low recovery days in a row. No max-effort throwing today:
-  recovery work only, and tell your coach."
+- **Extremely sore:** "You said you're extremely sore. Recovery work only today, whatever
+  was planned, and tell your coach."
+- **Very sore:** "You said you're very sore. Drop down a level: if today was a max-effort
+  day, make it a hybrid day. If it was a hybrid day, make it recovery. Tell your coach."
+- **Low days in a row:** "That's 3 low recovery days in a row. Drop down a level: if today
+  was a max-effort day, make it a hybrid day. If it was a hybrid day, make it recovery. Tell
+  your coach."
 - **One or two low days:** "Today's recovery score is low. One rough day is normal. Warm up,
   see how you feel, and adjust." Shown calmly, not as a warning.
 
@@ -122,3 +132,6 @@ checks what each role can receive.
 
 Notifications, a team consistency board, parent views, a throwing schedule, and telling the
 coach which athletes were told to back off.
+
+**Later:** once programming is in the app, the screen can name the exact day to drop to
+instead of asking the athlete to work it out.
