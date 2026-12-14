@@ -68,10 +68,12 @@ nothing sends until they do, and the column says "after sign-up" until then.
 >
 > Don't want these? Stop them here: {stop link}
 
-**The check-in link** is `/checkin`. A signed-in athlete lands on their Recovery tab with
-the check-in form open (not opened if today is already logged). A signed-out athlete
-signs in first and is then taken there. The login page follows that return address only
-when it is exactly `/checkin`, so it cannot be used to send someone to another site.
+**The check-in link** is `/checkin?a={athlete}`. A signed-in athlete lands on their
+Recovery tab with the check-in form open (not opened if today is already logged). The id
+matters when siblings share a parent's address, and is only honoured for an athlete on
+that account. A signed-out athlete signs in first and is then taken there. The login page
+follows a return address only when it is exactly the check-in link, so it cannot be used
+to send someone to another site.
 
 **The stop link** is `/reminders/stop/{token}`. The token is the athlete's id signed with
 `AUTH_SECRET` (HMAC), so it cannot be guessed or altered, and it can do one thing: turn
@@ -179,21 +181,23 @@ Written before the code. The cases that matter most:
 - an altered stop token changes nothing, and opening the page changes nothing;
 - upgrading an existing database, not only building a fresh one.
 
-I cannot test the real schedule from here. After deploy, the **Run** button on the job
-in Vercel's Cron Jobs settings triggers it once, for real.
+I cannot test the real schedule from here. After deploy, Vercel's Cron Jobs settings may
+offer a **Run** button (its docs do not mention one). Without it, the first real proof is
+the homepage line after noon.
 
 ## Cole's steps at launch
 
 1. Look over the pending invites on the homepage. Everyone listed with an email will be
    emailed, so remove any test or old athletes on the Athletes page first.
-2. In Vercel, add the environment variable `CRON_SECRET` (a long random value, type
-   Secret).
+2. In Vercel, add the environment variable `CRON_SECRET` (at least 16 characters, type
+   Secret). Add it **before** pushing: a deploy only picks up variables set before it.
 3. Push from GitHub Desktop, then run setup **right away**. Until setup runs, making an
    invite will fail, because the new columns are not there yet.
 4. Tick **Daily reminder** for the athletes you want. Try it on yourself first with a
    test athlete using your own second email.
-5. Press **Run** on the cron job in Vercel and check the email and the homepage line.
-   This is a real run: every athlete who is due gets their email.
+5. Press **Run** on the cron job in Vercel if it is there, or wait until after noon, then
+   check the email and the homepage line. Either way it is a real run: every athlete who
+   is due gets their email.
 
 ## Not included
 
