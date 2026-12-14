@@ -740,7 +740,8 @@ Spec: `docs/superpowers/specs/2026-12-14-progress-reports-design.md`.
 - A cleared screen test or inhibitor is offered again only after it has failed again since.
 - The daily limit is checked after the send's row is written, so two presses cannot pass it.
 - Nothing sends by itself. The coach sends from the homepage; 25 progress emails a day.
-- "Celebrate weight gain" on the roster is coach-only and on by default.
+- "Celebrate weight gain" on the roster is coach-only and on by default. Off also leaves
+  body weight off the monthly email and the "Since day one" page (stripped server-side).
 - Group testing's "Save all" never saves a clean Pitching Inhibitors assessment, so
   clearing the last flaw shows only after that athlete's own Save.
 

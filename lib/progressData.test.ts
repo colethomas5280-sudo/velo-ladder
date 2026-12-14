@@ -160,6 +160,17 @@ test("an athlete's figures come from their own records", async () => {
   assert.equal(await p.athleteProgress("nobody", NOW), null);
 });
 
+test("body weight is left off the page once the switch is off", async () => {
+  const a = await athlete();
+  for (const date of ["2027-01-04", "2027-01-05", "2027-01-06"])
+    await data.upsertRecovery(a.id, { date, bodyWeight: 150, notes: "" }, "coach@r.test");
+  assert.equal((await p.athleteProgress(a.id, NOW))!.weight!.start, 150);
+  await data.updateAthlete(a.id, { celebrateWeightGain: false });
+  const off = (await p.athleteProgress(a.id, NOW))!;
+  assert.ok(!("weight" in off), "not sent to the browser at all");
+  assert.equal(off.checkins, 3);
+});
+
 /* ---------------- monthly ---------------- */
 
 const FEB = new Date("2027-02-01T19:00:00Z");

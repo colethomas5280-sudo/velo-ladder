@@ -67,23 +67,25 @@ export default function ProgressReport({ athleteId }: { athleteId: string }) {
         )}
       </section>
 
-      <section className="card pad">
-        <h3>Body weight</h3>
-        {data.weight ? (
-          <p>
-            Started at <b>{data.weight.start.toFixed(1)} lb</b>.{" "}
-            {data.weight.now == null ? (
-              "No full week of weigh-ins since."
-            ) : (
-              <>
-                Latest weekly average <b>{data.weight.now.toFixed(1)} lb</b>.
-              </>
-            )}
-          </p>
-        ) : (
-          <p className="widget-empty">Three weigh-ins within two weeks set the starting weight.</p>
-        )}
-      </section>
+      {data.weight !== undefined && (
+        <section className="card pad">
+          <h3>Body weight</h3>
+          {data.weight ? (
+            <p>
+              Started at <b>{data.weight.start.toFixed(1)} lb</b>.{" "}
+              {data.weight.now == null ? (
+                "No full week of weigh-ins since."
+              ) : (
+                <>
+                  Latest weekly average <b>{data.weight.now.toFixed(1)} lb</b>.
+                </>
+              )}
+            </p>
+          ) : (
+            <p className="widget-empty">Three weigh-ins within two weeks set the starting weight.</p>
+          )}
+        </section>
+      )}
 
       <Cleared title="Movement" items={data.cleared} none="No tests cleared yet." />
       <Cleared title="Pitching Inhibitors" items={data.inhibitorsCleared} none="None cleared yet." />

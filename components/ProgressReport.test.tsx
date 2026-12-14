@@ -41,6 +41,15 @@ test("start and best are shown side by side", () => {
   assert.ok(text.includes("1 session logged · 12 check-ins"), text);
 });
 
+test("with no weight in the report there is no body weight section", () => {
+  const rest: Record<string, unknown> = { ...EMPTY_REPORT };
+  delete rest.weight;
+  const text = show(rest);
+  assert.ok(!text.includes("Body weight"), text);
+  assert.ok(!text.includes("weigh-ins"), text);
+  assert.ok(text.includes("Work put in"), text);
+});
+
 test("there is a way back to the tracker", () => {
   show(EMPTY_REPORT);
   assert.equal(document.querySelector("a")!.getAttribute("href"), "/athletes/a");

@@ -47,8 +47,8 @@ From the weight in daily check-ins.
 It is **on by default**, since most of Cole's athletes are underweight, and only the coach
 can set it. Off means no weight wins for that athlete; velocity and screen wins still
 appear. Turning it back on offers only the highest milestone reached, not each one missed.
-The switch also hides body weight from that athlete's monthly email, so nothing
-congratulates a gain that was not wanted.
+The switch also hides body weight from that athlete's monthly email and "Since day one"
+page, so nothing congratulates a gain that was not wanted.
 
 ### Screens
 

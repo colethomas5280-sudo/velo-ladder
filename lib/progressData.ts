@@ -231,7 +231,11 @@ export async function markWins(
 
 /* ---------------- since day one ---------------- */
 
-export type AthleteProgress = SinceDayOne & { name: string };
+/** `weight` is absent, not null, when it is not to be shown. Null means too few weigh-ins. */
+export type AthleteProgress = Omit<SinceDayOne, "weight"> & {
+  name: string;
+  weight?: SinceDayOne["weight"];
+};
 
 export async function athleteProgress(athleteId: string, now = new Date()): Promise<AthleteProgress | null> {
   const a = await getAthlete(athleteId);
@@ -239,10 +243,14 @@ export async function athleteProgress(athleteId: string, now = new Date()): Prom
   // No marks: the page does not use them, and it has to work between a deploy
   // and the setup run that creates their table.
   const d = (await load([a.id], { marks: false })).get(a.id)!;
-  return {
-    name: a.name,
-    ...sinceDayOne({ ...d, today: denverDate(now), hand: a.hand, checkins: d.checkinDates.length }),
-  };
+  const { weight, ...figures } = sinceDayOne({
+    ...d,
+    today: denverDate(now),
+    hand: a.hand,
+    checkins: d.checkinDates.length,
+  });
+  // Switched off means a gain is not wanted, so the page says nothing about weight.
+  return { name: a.name, ...figures, ...(a.celebrateWeightGain ? { weight } : {}) };
 }
 
 /* ---------------- monthly summaries ---------------- */
