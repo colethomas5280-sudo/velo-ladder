@@ -29,7 +29,7 @@ type Data = Pick<WinsInput, "sessions" | "weighIns" | "screens" | "inhibitors"> 
 };
 
 /** Everything the rules read, for several athletes in one go. */
-async function load(ids: string[]): Promise<Map<string, Data>> {
+async function load(ids: string[], { marks: withMarks = true } = {}): Promise<Map<string, Data>> {
   const out = new Map<string, Data>(
     ids.map((id) => [id, { sessions: [], weighIns: [], checkinDates: [], screens: [], inhibitors: [], marks: [] }]),
   );
@@ -39,8 +39,10 @@ async function load(ids: string[]): Promise<Map<string, Data>> {
     sql`SELECT athlete_id, date, body_weight FROM recovery_entries WHERE athlete_id = ANY(${ids}) ORDER BY date`,
     sql`SELECT athlete_id, date, results FROM movement_screens WHERE athlete_id = ANY(${ids}) ORDER BY date`,
     sql`SELECT athlete_id, date, flaws FROM delivery_screens WHERE athlete_id = ANY(${ids}) ORDER BY date`,
-    sql`SELECT athlete_id, metric, value, status, line, won_on FROM progress_marks
-        WHERE athlete_id = ANY(${ids}) ORDER BY id`,
+    withMarks
+      ? sql`SELECT athlete_id, metric, value, status, line, won_on FROM progress_marks
+            WHERE athlete_id = ANY(${ids}) ORDER BY id`
+      : [],
   ])) as Row[][];
   const of = (r: Row) => out.get(String(r.athlete_id))!;
   for (const r of sessions) of(r).sessions.push(toSession(r));
@@ -80,6 +82,16 @@ async function sentToday(today: string): Promise<number> {
     WHERE sent_on = ${today}::date AND status IN ('claimed', 'sent')
   `) as { n: number }[];
   return n;
+}
+
+/**
+ * Call once a send's row is in. Two presses at the same moment each count the
+ * other's row, so together they cannot pass the limit. The row is taken back.
+ */
+async function overCap(sendId: string, today: string, cap: number): Promise<boolean> {
+  if ((await sentToday(today)) <= cap) return false;
+  await sql`DELETE FROM progress_sends WHERE id = ${sendId}`;
+  return true;
 }
 
 /* ---------------- wins ---------------- */
@@ -182,6 +194,13 @@ export async function sendWins({
     RETURNING id
   `) as { id: string | number }[];
 
+  const unmark = () =>
+    sql`DELETE FROM progress_marks WHERE id = ANY(${marked.map((m) => String(m.id))}::bigint[])`;
+  if (await overCap(String(send.id), today, cap)) {
+    await unmark();
+    return { ok: false, reason: "limit" };
+  }
+
   const texts = new Set(marked.map((m) => m.line));
   const res = await sendWinsEmail(athlete.inviteEmail!, athlete.name, {
     note,
@@ -190,7 +209,7 @@ export async function sendWins({
   });
   if (!res.sent) {
     // Nothing went out, so the wins are offered again and the day's count is given back.
-    await sql`DELETE FROM progress_marks WHERE id = ANY(${marked.map((m) => String(m.id))}::bigint[])`;
+    await unmark();
     await sql`DELETE FROM progress_sends WHERE id = ${String(send.id)}`;
     return { ok: false, reason: "send_failed" };
   }
@@ -217,7 +236,9 @@ export type AthleteProgress = SinceDayOne & { name: string };
 export async function athleteProgress(athleteId: string, now = new Date()): Promise<AthleteProgress | null> {
   const a = await getAthlete(athleteId);
   if (!a || a.archived) return null;
-  const d = (await load([a.id])).get(a.id)!;
+  // No marks: the page does not use them, and it has to work between a deploy
+  // and the setup run that creates their table.
+  const d = (await load([a.id], { marks: false })).get(a.id)!;
   return {
     name: a.name,
     ...sinceDayOne({ ...d, today: denverDate(now), hand: a.hand, checkins: d.checkinDates.length }),
@@ -325,7 +346,10 @@ export async function sendMonthly({
   now = new Date(),
   cap = PROGRESS_CAP,
   gapMs = SEND_GAP_MS,
+  athleteIds,
 }: {
+  /** The summaries the coach was shown. Nobody else is emailed. */
+  athleteIds?: string[];
   origin: string;
   now?: Date;
   cap?: number;
@@ -334,7 +358,8 @@ export async function sendMonthly({
   const run: MonthlyRun = { configured: emailConfigured(), sent: 0, failed: 0, waiting: 0 };
   if (!run.configured) return run;
   const today = denverDate(now);
-  const { month, out } = await due(origin, now);
+  const { month, out: all } = await due(origin, now);
+  const out = athleteIds ? all.filter((o) => athleteIds.includes(o.athlete.id)) : all;
   for (const [i, { athlete, email }] of out.entries()) {
     if ((await sentToday(today)) >= cap) {
       run.waiting = out.length - i;
@@ -342,6 +367,10 @@ export async function sendMonthly({
     }
     const id = await claimMonth(athlete.id, month, today, "claimed");
     if (id === null) continue;
+    if (await overCap(id, today, cap)) {
+      run.waiting = out.length - i;
+      break;
+    }
     const res = await sendMonthlyEmail(athlete.inviteEmail!, athlete.name, email);
     if (res.sent) {
       await sql`UPDATE progress_sends SET status = 'sent' WHERE id = ${id}`;

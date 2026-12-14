@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { monthlyEmailContent, winsEmailContent } from "@/lib/email";
+import { monthlyEmailContent, sendWinsEmail, winsEmailContent } from "@/lib/email";
 
 const url = "https://velo.test/athletes/a1/progress";
 
@@ -32,4 +32,16 @@ test("the monthly email counts the work and leaves the wins out when there are n
   assert.ok(!e.html.includes("Your wins"));
   const w = monthlyEmailContent("Sam One", { month: "December", wins: ["Sway"], sessions: 0, checkins: 1, url });
   assert.ok(w.text.includes("Your wins:\n- Sway"), w.text);
+});
+
+test("a send that hangs is given up on", async () => {
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.EMAIL_FROM = "Velo Ladder <invites@example.test>";
+  let signal: AbortSignal | null | undefined;
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    signal = init?.signal;
+    return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+  }) as typeof fetch;
+  await sendWinsEmail("sam@r.test", "Sam One", { note: "", lines: ["x"], url });
+  assert.ok(signal instanceof AbortSignal);
 });

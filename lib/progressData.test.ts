@@ -214,3 +214,38 @@ test("nothing is offered for a month before this arrived", async () => {
   await throwAt(a.id, "2026-11-05", 80);
   assert.deepEqual((await monthly(new Date("2026-12-20T19:00:00Z"))).items, []);
 });
+
+/* ---------------- found in review ---------------- */
+
+test("two sends at once cannot pass the daily limit", async () => {
+  const a = await winner();
+  const b = await winner();
+  const [idsA, idsB] = [await idsOf(a.id), await idsOf(b.id)];
+  const out = await Promise.all([send(a.id, { ids: idsA, cap: 1 }), send(b.id, { ids: idsB, cap: 1 })]);
+  const through = out.filter((o) => o.ok).length;
+  assert.ok(through <= 1, `${through} got past a limit of 1`);
+  assert.equal(sent.length, through);
+  assert.equal((await pending()).length, 2 - through, "anything refused is still waiting");
+});
+
+test("send all goes only to the summaries the coach was shown", async () => {
+  const a = await winner();
+  const shown = (await monthly()).items.map((i) => i.athleteId);
+  const late = await winner();
+  assert.deepEqual(
+    await p.sendMonthly({ origin: ORIGIN, now: FEB, gapMs: 0, athleteIds: shown }),
+    { configured: true, sent: 1, failed: 0, waiting: 0 },
+  );
+  assert.deepEqual(sent.map((s) => s.to[0]), [a.email]);
+  assert.deepEqual((await monthly()).items.map((i) => i.athleteId), [late.id]);
+});
+
+test("the athlete's page works before setup has made the new tables", async () => {
+  const a = await winner();
+  await sql`ALTER TABLE progress_marks RENAME TO progress_marks_away`;
+  try {
+    assert.equal((await p.athleteProgress(a.id, NOW))!.velocity.length, 1);
+  } finally {
+    await sql`ALTER TABLE progress_marks_away RENAME TO progress_marks`;
+  }
+});

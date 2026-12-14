@@ -25,11 +25,14 @@ export async function POST(request: Request) {
   const action = body?.action;
   const athleteId = typeof body?.athleteId === "string" ? body.athleteId : "";
   if (action !== "send" && action !== "skip") return badRequest("Unknown action");
-  if (action === "skip" && !athleteId) return badRequest("Nothing was chosen");
+  const athleteIds = Array.isArray(body?.athleteIds)
+    ? body.athleteIds.filter((id): id is string => typeof id === "string")
+    : [];
+  if (action === "skip" ? !athleteId : !athleteIds.length) return badRequest("Nothing was chosen");
 
   return guard(async () => {
     if (action === "skip") return json({ ok: await skipMonthly(athleteId) });
-    const run = await sendMonthly({ origin: appOrigin(request) });
+    const run = await sendMonthly({ origin: appOrigin(request), athleteIds });
     return run.configured ? json(run) : json({ error: "Email isn't set up, so nothing was sent." }, 409);
   }, "Updating the monthly summaries failed");
 }

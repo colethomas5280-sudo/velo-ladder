@@ -167,6 +167,8 @@ async function deliver(
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      // A hung call would outlive the request and leave the send half recorded.
+      signal: AbortSignal.timeout(8_000),
       headers: {
         // The key travels only in this header, never in a log or a response.
         Authorization: `Bearer ${c.key}`,

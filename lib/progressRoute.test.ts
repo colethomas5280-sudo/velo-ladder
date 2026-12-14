@@ -80,5 +80,10 @@ test("the routes refuse what they can't act on", async () => {
   const refused = await wins.POST(post({ action: "send", athleteId: mine, ids: ["x"] }));
   assert.equal(refused.status, 409);
   assert.equal((await refused.json()).error, "Email isn't set up, so nothing was sent.");
-  assert.equal((await monthly.POST(post({ action: "send" }))).status, 409);
+  assert.equal((await monthly.POST(post({ action: "send", athleteIds: [mine] }))).status, 409);
+});
+
+test("send all has to say which summaries were on screen", async () => {
+  assert.equal((await monthly.POST(post({ action: "send" }))).status, 400);
+  assert.equal((await monthly.POST(post({ action: "send", athleteIds: [] }))).status, 400);
 });

@@ -153,14 +153,14 @@ export function joinName(first: string, last: string): string {
   return [first.trim(), last.trim()].filter(Boolean).join(" ");
 }
 
+/** Coach-only athlete values that are not profile fields. */
+const COACH_ONLY_COLUMNS = ["celebrateWeightGain"];
+
 /**
  * Drop fields this viewer may not see. Deletes the key rather than
  * blanking it — a null `coachNotes` in a payload still tells an athlete
  * the field exists.
  */
-/** Coach-only athlete values that are not profile fields. */
-const COACH_ONLY_COLUMNS = ["celebrateWeightGain"];
-
 export function visibleProfile<T extends Record<string, unknown>>(
   athlete: T,
   isCoach: boolean,

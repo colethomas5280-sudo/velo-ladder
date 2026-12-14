@@ -55,18 +55,21 @@ export function sinceDayOne(input: {
       const read = (f: typeof sBestG) =>
         sessions.flatMap((s) => {
           const v = f(s, keys);
-          return v == null ? [] : [round1(v)];
+          return v == null ? [] : [{ v: round1(v), date: s.date }];
         });
       const tops = read(sBestG);
       if (!tops.length) continue;
       const avgs = read(sessionAverage);
+      const best = (a: typeof tops) => Math.max(...a.map((r) => r.v));
+      // The whole first day is where they started, however it was split up.
+      const first = (a: typeof tops) => best(a.filter((r) => r.date === a[0].date));
       velocity.push({
         tracker,
         oz,
-        startTop: tops[0],
-        bestTop: Math.max(...tops),
-        startAvg: avgs.length ? avgs[0] : null,
-        bestAvg: avgs.length ? Math.max(...avgs) : null,
+        startTop: first(tops),
+        bestTop: best(tops),
+        startAvg: avgs.length ? first(avgs) : null,
+        bestAvg: avgs.length ? best(avgs) : null,
       });
     }
 

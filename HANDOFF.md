@@ -736,6 +736,9 @@ Spec: `docs/superpowers/specs/2026-12-14-progress-reports-design.md`.
   remembers only what the coach sent, marked Done or skipped.
 - Only improvements dated on or after `progress_launch.launched_on` count. The first
   setup run after deploy writes it (schema v33), so run `/api/setup` once.
+  For body weight, the week launch falls in also counts as before (unless launch was a Monday).
+- A cleared screen test or inhibitor is offered again only after it has failed again since.
+- The daily limit is checked after the send's row is written, so two presses cannot pass it.
 - Nothing sends by itself. The coach sends from the homepage; 25 progress emails a day.
 - "Celebrate weight gain" on the roster is coach-only and on by default.
 - Group testing's "Save all" never saves a clean Pitching Inhibitors assessment, so

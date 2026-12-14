@@ -221,3 +221,49 @@ test("a Pitching Inhibitor is cleared when the last assessment no longer marks i
   assert.deepEqual(lines({ inhibitors: [marked, clean] }), ["Pitching Inhibitor cleared: Sway"]);
   assert.deepEqual(clearedInhibitors([marked, clean, { date: "2027-01-05", flaws: { sway: true } }]), []);
 });
+
+/* ---------------- never twice, never from before launch ---------------- */
+
+test("a clearance already sent is not offered again when records are backdated or re-dated", () => {
+  const marked = { date: "2026-12-01", flaws: { sway: true } };
+  const sent = [{ metric: "inhibitor:sway:2026-12-20", value: 1 }];
+  const clean = (date: string) => ({ date, flaws: {} as Record<string, boolean> });
+  const backdated = [marked, clean("2026-12-18"), clean("2026-12-20")];
+  assert.deepEqual(lines({ inhibitors: backdated, marks: sent }), []);
+  assert.deepEqual(lines({ inhibitors: [marked, clean("2026-12-22")], marks: sent }), []);
+
+  const screens = [screen("2026-12-01", { [R]: "less" }), screen("2026-12-18"), screen("2026-12-20")];
+  assert.deepEqual(lines({ screens, marks: [{ metric: "screen:shoulder-90-90:2026-12-20", value: 1 }] }), []);
+});
+
+test("cleared again after a real relapse is a new win", () => {
+  const inhibitors: { date: string; flaws: Record<string, boolean> }[] = [
+    { date: "2026-12-01", flaws: { sway: true } },
+    { date: "2026-12-20", flaws: {} },
+    { date: "2027-01-05", flaws: { sway: true } },
+    { date: "2027-01-10", flaws: {} },
+  ];
+  assert.deepEqual(
+    lines({ inhibitors, marks: [{ metric: "inhibitor:sway:2026-12-20", value: 1 }] }),
+    ["Pitching Inhibitor cleared: Sway"],
+  );
+});
+
+test("the week launch falls in is part of the starting line, unless launch was its Monday", () => {
+  // Launch on Thursday 17 December; the gain was already there on Monday to Wednesday.
+  const early = on(156, "2026-12-14", "2026-12-15", "2026-12-16");
+  const midweek = { launch: "2026-12-17", today: "2026-12-22" };
+  assert.deepEqual(lines({ ...midweek, weighIns: [...START, ...early] }), []);
+  const later = on(161, "2026-12-21", "2026-12-23", "2026-12-25");
+  assert.deepEqual(
+    lines({ launch: "2026-12-17", today: "2026-12-29", weighIns: [...START, ...early, ...later] }),
+    ["Body weight up 10 lb: 150.0 to 161.0 lb"],
+  );
+});
+
+test("two sessions on the first day are both the starting point", () => {
+  for (const pair of [[80, 82], [82, 80]]) {
+    const sessions = pair.map((v) => mound("2026-12-20", { m5: [v] }));
+    assert.deepEqual(lines({ sessions }), [], String(pair));
+  }
+});

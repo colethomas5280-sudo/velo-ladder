@@ -91,7 +91,7 @@ test("a summary can be read, and Send all says what happened", async () => {
   await click("Read Sam One’s summary");
   assert.ok(document.querySelector(".mail-preview")!.textContent!.startsWith("Hi Sam,"));
   await click("Send all");
-  assert.deepEqual(calls, [{ action: "send" }]);
+  assert.deepEqual(calls, [{ action: "send", athleteIds: ["a"] }]);
   assert.equal(screen.getByRole("status").textContent, "1 sent · 2 waiting for tomorrow (daily limit)");
   cleanup();
 });

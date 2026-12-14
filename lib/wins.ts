@@ -96,11 +96,12 @@ function velocityWins(input: WinsInput): Win[] {
         if (!readings.length) continue;
         const metric = `velo:${tracker}:${oz}:${m.key}`;
         const mark = highestMark(input.marks, metric);
-        // The starting line: everything before launch, the first time ever,
+        // The starting line: everything before launch, the whole first day ever,
         // and the last number sent or skipped.
         const from = Math.max(
-          readings[0].v,
-          ...readings.filter((r) => r.date < input.launch).map((r) => r.v),
+          ...readings
+            .filter((r) => r.date === readings[0].date || r.date < input.launch)
+            .map((r) => r.v),
           ...(mark == null ? [] : [mark]),
         );
         let best: { v: number; date: string } | null = null;
@@ -183,10 +184,12 @@ function weightWins(input: WinsInput): Win[] {
   if (now == null) return [];
   const reached = milestone(now, start);
 
-  // Milestones met before launch are part of the starting line.
+  // Milestones met before launch are part of the starting line. That includes
+  // the week launch falls in (unless it was a Monday): its average can rest
+  // wholly on weigh-ins from before.
   let before = 0;
   const first = byDate(input.weighIns)[0].date;
-  for (let s = lastSunday(input.launch); s >= first; s = shiftDate(s, -7)) {
+  for (let s = lastSunday(shiftDate(input.launch, 6)); s >= first; s = shiftDate(s, -7)) {
     const avg = weekAverage(input.weighIns, s);
     if (avg != null) before = Math.max(before, milestone(avg, start));
   }
@@ -209,24 +212,31 @@ export interface Cleared {
   key: string;
   label: string;
   date: string;
+  /** The last reading that still had it, before it cleared. */
+  failedOn: string;
 }
 
 const inOrder = <T extends { date: string }>(a: T[]) =>
   [...a].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
 
 /**
- * The day a test last went from something to work on to clean, or null when it
- * is not clean now.
+ * The day a test last went from something to work on to clean, and the last day
+ * it was failing. Null when it is not clean now.
  *
  * A reading stays open until a later screen actually re-checks it: blank does
  * not count, and a follow-up only counts as looked at when the question that
  * opens it was answered. On the arm tests only the throwing arm counts, but
  * pain on either arm is never a pass.
  */
-function testClearedOn(test: ScreenTest, screens: Screen[], hand: Hand): string | null {
+function testClearedOn(
+  test: ScreenTest,
+  screens: Screen[],
+  hand: Hand,
+): Pick<Cleared, "date" | "failedOn"> | null {
   const fields = screenFields([test]);
   const open = new Set<string>();
   let clearedOn: string | null = null;
+  let failedOn = "";
   for (const screen of screens) {
     const results = screen.results;
     const now = new Set(
@@ -251,17 +261,18 @@ function testClearedOn(test: ScreenTest, screens: Screen[], hand: Hand): string 
       if (looked) open.delete(key);
     }
     for (const key of now) open.add(key);
+    if (now.size) failedOn = screen.date;
     if (open.size) clearedOn = null;
     else if (had) clearedOn = screen.date;
   }
-  return clearedOn;
+  return clearedOn ? { date: clearedOn, failedOn } : null;
 }
 
 export function clearedTests(screens: Screen[], hand: Hand): Cleared[] {
   const sorted = inOrder(screens);
   return SCREEN_TESTS.flatMap((test) => {
-    const date = testClearedOn(test, sorted, hand);
-    return date ? [{ key: test.key, label: test.label, date }] : [];
+    const cleared = testClearedOn(test, sorted, hand);
+    return cleared ? [{ key: test.key, label: test.label, ...cleared }] : [];
   });
 }
 
@@ -271,23 +282,31 @@ export function clearedInhibitors(assessments: Assessment[]): Cleared[] {
   return BIG_12.flatMap((flaw) => {
     let marked = false;
     let date: string | null = null;
+    let failedOn = "";
     for (const a of sorted) {
       if (a.flaws[flaw.key]) {
         marked = true;
         date = null;
+        failedOn = a.date;
       } else if (marked) {
         marked = false;
         date = a.date;
       }
     }
-    return date ? [{ key: flaw.key, label: flaw.label, date }] : [];
+    return date ? [{ key: flaw.key, label: flaw.label, date, failedOn }] : [];
   });
 }
 
 function clearedWins(input: WinsInput): Win[] {
   const offer = (kind: "screen" | "inhibitor", c: Cleared, line: string): Win[] => {
     const metric = `${kind}:${c.key}:${c.date}`;
-    if (c.date < input.launch || highestMark(input.marks, metric) != null) return [];
+    // Sent or skipped once, it comes back only after a real relapse. Backdating
+    // or re-dating a record moves the clearing date, which is not one.
+    const before = `${kind}:${c.key}:`;
+    const offered = input.marks.some(
+      (m) => m.metric.startsWith(before) && m.metric.slice(before.length) >= c.failedOn,
+    );
+    if (c.date < input.launch || offered) return [];
     return [{ id: winId(metric, 1), metric, value: 1, date: c.date, line }];
   };
   return [

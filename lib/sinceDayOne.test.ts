@@ -51,3 +51,11 @@ test("weight, movement and inhibitors count from the first record, launch or not
   assert.deepEqual(out.inhibitorsCleared, ["Sway"]);
   assert.equal(out.checkins, 6);
 });
+
+test("the best of the first day is where they started, whatever order it was entered in", () => {
+  const sessions = [session("b", "2026-09-01", [80, 80, 80]), session("a", "2026-09-01", [82, 82, 82])];
+  for (const order of [sessions, [sessions[1], sessions[0]]]) {
+    const [row] = sinceDayOne({ ...base, sessions: order }).velocity;
+    assert.deepEqual([row.startTop, row.startAvg], [82, 82]);
+  }
+});

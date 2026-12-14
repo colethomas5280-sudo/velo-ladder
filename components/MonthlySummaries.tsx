@@ -28,7 +28,10 @@ export default function MonthlySummaries() {
   };
 
   const sendAll = async () => {
-    const run = await post<MonthlyRun>({ action: "send" });
+    const run = await post<MonthlyRun>({
+      action: "send",
+      athleteIds: data.items.map((i) => i.athleteId),
+    });
     if (!run) return;
     const parts = [`${run.sent} sent`];
     if (run.failed) parts.push(`${run.failed} failed`);
