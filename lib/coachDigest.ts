@@ -25,26 +25,37 @@ export async function runCoachDigest({
   const today = denverDate(now);
   const out: DigestSummary = { sent: 0, failed: 0, missing: 0, notSetUp: 0, note: "" };
   const rows = (await sql`
-    SELECT a.name, a.password_hash IS NOT NULL AS claimed,
+    SELECT a.name, a.password_hash IS NOT NULL AS claimed, a.reminder_optout AS stopped,
       EXISTS (SELECT 1 FROM recovery_entries r
               WHERE r.athlete_id = a.id AND r.date = ${today}::date) AS logged
     FROM athletes a
     WHERE a.archived = false AND a.daily_reminder
     ORDER BY lower(a.name)
-  `) as { name: string; claimed: boolean; logged: boolean }[];
+  `) as { name: string; claimed: boolean; stopped: boolean; logged: boolean }[];
   if (!rows.length) return { ...out, note: "Nobody has the daily reminder switched on." };
 
-  const missing = rows.filter((r) => r.claimed && !r.logged).map((r) => r.name);
-  const notSetUp = rows.filter((r) => !r.claimed).map((r) => r.name);
+  // Still listed after pressing stop, and marked, so the coach knows no email reached them.
+  const label = (r: (typeof rows)[number]) => (r.stopped ? `${r.name} (stopped emails)` : r.name);
+  const missing = rows.filter((r) => r.claimed && !r.logged).map(label);
+  const notSetUp = rows.filter((r) => !r.claimed).map(label);
   out.missing = missing.length;
   out.notSetUp = notSetUp.length;
 
-  if (!emailConfigured()) return { ...out, note: "Email isn't set up, so nothing was sent." };
-  const coaches = (process.env.COACH_EMAILS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(isEmailAddress);
-  if (!coaches.length) return { ...out, note: "No coach email is set." };
+  // The log is how a list that never arrived gets noticed. No names or addresses in it.
+  const notSent = (note: string) => {
+    console.error("[coach-digest] not sent:", note);
+    return { ...out, note };
+  };
+  if (!emailConfigured()) return notSent("Email isn't set up, so nothing was sent.");
+  const coaches = [
+    ...new Set(
+      (process.env.COACH_EMAILS ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(isEmailAddress),
+    ),
+  ];
+  if (!coaches.length) return notSent("No coach email is set.");
 
   // Claimed first: the scheduler can deliver the same run twice.
   const claimed = await sql`
@@ -64,6 +75,7 @@ export async function runCoachDigest({
     if (res.sent) out.sent++;
     else out.failed++;
   }
+  if (out.failed) console.error(`[coach-digest] ${out.failed} of ${coaches.length} emails failed`);
   if (!out.sent) await sql`DELETE FROM coach_digests WHERE sent_on = ${today}::date`;
   return out;
 }

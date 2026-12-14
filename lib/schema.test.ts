@@ -808,3 +808,27 @@ test("v31 upgrades a v30 database: pending invites start their count once, and n
   assert.deepEqual(await read(), first, "a second setup does not restart anyone's count");
   assert.deepEqual(await unlockedIn(db), [], "the new tables are locked");
 });
+
+test("v32 upgrades a v31 database: the coach's list gets its table, locked, and athletes are untouched", async () => {
+  assert.ok(SCHEMA_VERSION >= 32, "a deploy without coach_digests must not report the current version");
+  const marker = SCHEMA_SQL.indexOf("-- v32:");
+  assert.ok(marker > -1, "could not find the v32 block");
+  const db = await freshDb();
+  await applyAsProduction(db, SCHEMA_SQL.slice(0, marker));
+  assert.ok(!(await tablesIn(db)).includes("coach_digests"), "the stand-in is pre-v32");
+  assert.ok(!(await columnsOf(db, "athletes")).includes("reminder_optout"), "no opt-out before v32");
+  await db.query("INSERT INTO athletes (id, name, daily_reminder) VALUES ('a1', 'Kept Athlete', true)");
+
+  await applyAsProduction(db, SCHEMA_SQL);
+  await applyAsProduction(db, SCHEMA_SQL);
+
+  assert.ok((await tablesIn(db)).includes("coach_digests"));
+  assert.deepEqual(await unlockedIn(db), []);
+  const read = async () =>
+    (await db.query("SELECT name, daily_reminder, reminder_optout FROM athletes WHERE id = 'a1'")).rows[0];
+  assert.deepEqual(await read(), { name: "Kept Athlete", daily_reminder: true, reminder_optout: false });
+
+  await db.query("UPDATE athletes SET reminder_optout = true WHERE id = 'a1'");
+  await applyAsProduction(db, SCHEMA_SQL);
+  assert.equal((await read()).reminder_optout, true, "a later setup does not undo anyone's opt-out");
+});

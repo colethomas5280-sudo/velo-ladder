@@ -20,6 +20,8 @@ export interface Athlete {
   hasInvite: boolean;
   /** The coach's switch for the daily recovery check-in email. */
   dailyReminder: boolean;
+  /** True once the athlete used the stop link; no daily email until the coach lifts it. */
+  reminderOptOut: boolean;
   /** percent below the 30-day average that trips the CNS flag; null = facility default */
   cnsThresholdPct: number | null;
   /** "YYYY-MM-DD"; coach-visible only, never sent to the leaderboard */

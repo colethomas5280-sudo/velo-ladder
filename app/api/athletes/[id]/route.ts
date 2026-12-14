@@ -54,7 +54,11 @@ export async function PATCH(
 
   // Coach-only controls that are not profile fields, carried over unchanged
   // from the branch this replaces.
-  const extra: { cnsThresholdPct?: number | null; dailyReminder?: boolean } = {};
+  const extra: {
+    cnsThresholdPct?: number | null;
+    dailyReminder?: boolean;
+    reminderOptOut?: boolean;
+  } = {};
   if (isCoach && body.cnsThresholdPct !== undefined) {
     const raw = body.cnsThresholdPct;
     if (raw === null || raw === "") extra.cnsThresholdPct = null;
@@ -68,6 +72,8 @@ export async function PATCH(
 
   if (isCoach && typeof body.dailyReminder === "boolean")
     extra.dailyReminder = body.dailyReminder;
+  // Lifting only: opting out is the athlete's own act, through the stop link.
+  if (isCoach && body.reminderOptOut === false) extra.reminderOptOut = false;
 
   // Weight entered here is authored, not observed — record that, so the
   // profile can say where the number came from. A later check-in overwrites

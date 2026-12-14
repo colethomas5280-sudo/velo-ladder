@@ -100,7 +100,7 @@ check-in last month are included. Nothing sends by itself.
 The email plan allows 100 a day, and reminders may use 70. Progress emails stop at 25 a
 day. Anything over stays waiting, and the homepage says so.
 
-## Database (schema v32)
+## Database (schema v33)
 
 - `athletes.celebrate_weight_gain`: boolean, on by default
 - `progress_marks`: athlete, metric (for example `velo:mound:5:top`, `weight`,

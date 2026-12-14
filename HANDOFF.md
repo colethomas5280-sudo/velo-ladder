@@ -916,19 +916,27 @@ each can fire anywhere within it, and Denver time shifts with daylight saving.
 
 - **`CRON_SECRET`** (16+ characters) guards both. Without it both answer 401 and nothing is
   ever sent. Vercel reads it at build time, so changing it needs a redeploy.
-- **Daily reminder:** switch on (roster column), not archived, account set up, has an email,
-  no check-in dated today in Denver. Re-checked just before each send.
+- **Daily reminder:** switch on (roster column), not opted out, not archived, account set up,
+  has an email, no check-in dated today in Denver. Re-checked just before each send.
 - **Unclaimed accounts:** days 3, 7 and 14 after the invite, keeping the same link and
   extending it 14 days. A new invite restarts the count.
 - **Claims:** one `reminder_sends` row per athlete, kind and Denver day, so a run delivered
   twice emails nobody twice. Cap 70 a day, unclaimed first.
 - **Coach list:** to every address in `COACH_EMAILS`, once a day (`coach_digests`), counts
-  only in the subject. Nobody switched on means no email.
-- **Stop link:** signed with `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every stop link
+  only in the subject. Nobody switched on means no email. Addresses are lowercased and
+  de-duplicated; a failed or unsent list is logged as `[coach-digest]`, with no names or
+  addresses.
+- **Stop link:** sets `athletes.reminder_optout` and nothing else. The athlete gets no more
+  daily emails but stays on the coach list, marked "(stopped emails)". Only **Turn emails
+  back on** on the Athletes page lifts it; the switch does not. Unclaimed-account reminders
+  are unaffected. The link is signed with `AUTH_SECRET`. **Changing `AUTH_SECRET` breaks every stop link
   already sent**, so rotate it before the first reminder or accept that.
 - **A corrected email kills the old invite link** for an athlete who has not set up yet.
-- **Homepage line** shows what the last athlete run did, and warns after 36 hours.
-- Run `/api/setup` right after any deploy that adds a table or column here.
+- **Homepage line** adds up the athlete runs of the latest run's Denver day, and warns after
+  36 hours.
+- **Schema v32** (needs one `/api/setup` run): `athletes.reminder_optout` and
+  `coach_digests`, on top of v31's columns and tables. Run setup right after any deploy that
+  adds a table or column here.
 
 ## Local development
 

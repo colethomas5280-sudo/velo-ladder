@@ -156,3 +156,38 @@ test("a new address saved together with a password still kills the old link", as
   await data.updateAthlete(a.id, { inviteEmail: "both@r.test", password: "coach-chose-this-pw" });
   assert.equal(await data.getInvite(a.token), null);
 });
+
+/* The athlete's own opt-out, set by the stop link; the coach can only lift it. */
+
+const optedOut = async () => (await data.getAthlete(id))!.reminderOptOut;
+const optOut = () => sql`UPDATE athletes SET reminder_optout = true WHERE id = ${id}`;
+
+test("nobody is opted out to begin with, and only a coach's false lifts an opt-out", async () => {
+  signedInAs = "coach@r.test";
+  assert.equal(await optedOut(), false);
+  await optOut();
+  assert.equal(await optedOut(), true);
+  for (const ignored of ["false", 0, null, ""]) {
+    await patch({ reminderOptOut: ignored });
+    assert.equal(await optedOut(), true, `ignored: ${JSON.stringify(ignored)}`);
+  }
+  assert.equal((await patch({ reminderOptOut: false })).status, 200);
+  assert.equal(await optedOut(), false);
+  await patch({ reminderOptOut: true });
+  assert.equal(await optedOut(), false, "only the stop link opts someone out");
+});
+
+test("an athlete cannot lift their own opt-out through the app", async () => {
+  await optOut();
+  signedInAs = "sam@r.test";
+  assert.equal((await patch({ reminderOptOut: false })).status, 200);
+  assert.equal(await optedOut(), true);
+  signedInAs = "coach@r.test";
+});
+
+test("unticking and ticking the switch again leaves the opt-out in place", async () => {
+  await optOut();
+  await patch({ dailyReminder: false });
+  await patch({ dailyReminder: true });
+  assert.equal(await optedOut(), true);
+});

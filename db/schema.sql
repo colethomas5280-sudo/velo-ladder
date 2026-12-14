@@ -1,4 +1,4 @@
--- Generated from lib/schema.ts (SCHEMA_VERSION 31). Do not edit by hand.
+-- Generated from lib/schema.ts (SCHEMA_VERSION 32). Do not edit by hand.
 -- Applied by GET /api/setup?key=SETUP_KEY
 
 CREATE TABLE IF NOT EXISTS athletes (
@@ -762,6 +762,12 @@ CREATE TABLE IF NOT EXISTS reminder_runs (
   failed_names jsonb NOT NULL DEFAULT '[]'::jsonb,
   note         text NOT NULL DEFAULT ''
 );
+
+-- v32: the coach's afternoon list, and the athlete's own stop button.
+--
+-- reminder_optout is set only by the stop link in a reminder. It is separate
+-- from daily_reminder so the athlete stays on the coach's list.
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS reminder_optout boolean NOT NULL DEFAULT false;
 
 -- One row per day the coach's afternoon list went out.
 CREATE TABLE IF NOT EXISTS coach_digests (

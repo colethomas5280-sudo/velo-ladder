@@ -38,6 +38,8 @@ const DELIVERY_NOTE = "SENTINEL-delivery-note-7f21ab";
 const LIFT_NOTE = "SENTINEL-lift-note-4c8e21";
 /* Another athlete's. Nobody but them and the coach should ever see it. */
 const OTHER_LIFT_NOTE = "SENTINEL-other-lift-note-b73f09";
+/* Who the last reminder run could not email: the coach's homepage only. */
+const FAILED_NAME = "SENTINEL-reminder-failed-name-d41e9c";
 const PASSWORD = "SENTINEL-password-plain-77d0b2";
 
 process.env.USE_PGLITE = "1";
@@ -146,6 +148,10 @@ async function seed(): Promise<Seeded> {
   await sql`
     INSERT INTO setbacks (id, athlete_id, kind, opened_on, detail)
     VALUES ('sb-wire', ${athlete.id}, 'soreness', '2026-09-01', 'sore')
+  `;
+  await sql`
+    INSERT INTO reminder_runs (failed, failed_names)
+    VALUES (1, ${JSON.stringify([FAILED_NAME])}::jsonb)
   `;
   await data.createRecipe({
     title: "Wire gainer smoothie",
@@ -452,5 +458,21 @@ test("the coach does still get the notes — the filter isn't just deleting ever
   assert.ok(
     asCoach.some((r) => r.body.includes(DELIVERY_NOTE)),
     "no route served the coach the delivery assessment note either",
+  );
+});
+
+test("who a reminder failed to reach is the coach's alone", () => {
+  swept();
+  const dashboard = join("dashboard", "route.ts");
+  assert.equal(asAthlete.find((r) => r.file.endsWith(dashboard))?.status, 403);
+  for (const r of asAthlete)
+    assert.equal(
+      r.body.includes(FAILED_NAME),
+      false,
+      `${r.file} (${r.status}) served the athlete a failed reminder name`,
+    );
+  assert.ok(
+    asCoach.find((r) => r.file.endsWith(dashboard))?.body.includes(FAILED_NAME),
+    "the coach's dashboard never carried the name, so the check above proves nothing",
   );
 });

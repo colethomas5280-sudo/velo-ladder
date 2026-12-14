@@ -8,7 +8,7 @@ import { VELO_SEED_SQL, veloSeedData } from "./veloSeed";
  * `db/schema.sql` is a human-readable copy of this.
  */
 /** Bump when SCHEMA_SQL changes; surfaced by /api/setup to spot a stale deploy. */
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
 
 /** Single-quote a value for inline SQL. Only ever sees our own constants. */
 const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
@@ -593,6 +593,12 @@ CREATE TABLE IF NOT EXISTS reminder_runs (
   failed_names jsonb NOT NULL DEFAULT '[]'::jsonb,
   note         text NOT NULL DEFAULT ''
 );
+
+-- v32: the coach's afternoon list, and the athlete's own stop button.
+--
+-- reminder_optout is set only by the stop link in a reminder. It is separate
+-- from daily_reminder so the athlete stays on the coach's list.
+ALTER TABLE athletes ADD COLUMN IF NOT EXISTS reminder_optout boolean NOT NULL DEFAULT false;
 
 -- One row per day the coach's afternoon list went out.
 CREATE TABLE IF NOT EXISTS coach_digests (

@@ -28,6 +28,8 @@ export default function AthletesTable() {
   const [inviting, setInviting] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [textFor, setTextFor] = useState<InviteTarget | null>(null);
+  // Rows with a reminder save in flight: a second one could land out of order.
+  const [saving, setSaving] = useState<Set<string>>(new Set());
   // Whether automated texting is wired up, so the menu can say which it is.
   const { data: smsCfg } = useSWR<{ configured: boolean }>("/api/sms", fetcher);
   const smsOn = smsCfg?.configured === true;
@@ -57,21 +59,44 @@ export default function AthletesTable() {
     }
   };
 
-  // Shown at once, then re-read: a failed save puts the box back.
-  const setReminder = async (a: AthleteOverview, on: boolean) => {
-    const put = (value: boolean) =>
-      mutate(
-        (current) =>
-          (current ?? rows).map((r) =>
-            r.id === a.id ? { ...r, dailyReminder: value } : r,
-          ),
-        { revalidate: false },
-      );
-    put(on);
-    // Undone by hand too: with no connection the re-read fails as well.
-    if (!(await patch(a.id, { dailyReminder: on }))) await put(!on);
-    await mutate();
+  /** Changes one row here and now, without reading the list again. */
+  const put = (id: string, change: Partial<AthleteOverview>) =>
+    mutate(
+      (current) =>
+        (current ?? rows).map((r) => (r.id === id ? { ...r, ...change } : r)),
+      { revalidate: false },
+    );
+
+  const whileSaving = async (id: string, save: () => Promise<void>) => {
+    setSaving((s) => new Set(s).add(id));
+    try {
+      await save();
+    } finally {
+      setSaving((s) => {
+        const n = new Set(s);
+        n.delete(id);
+        return n;
+      });
+    }
   };
+
+  // Shown at once, then re-read: a failed save puts the box back.
+  const setReminder = (a: AthleteOverview, on: boolean) =>
+    whileSaving(a.id, async () => {
+      put(a.id, { dailyReminder: on });
+      // Undone by hand too: with no connection the re-read fails as well.
+      if (!(await patch(a.id, { dailyReminder: on })))
+        await put(a.id, { dailyReminder: !on });
+      await mutate();
+    });
+
+  // Not shown until it is saved. Set by hand after, in case the re-read failed.
+  const turnEmailsOn = (a: AthleteOverview) =>
+    whileSaving(a.id, async () => {
+      if (await patch(a.id, { reminderOptOut: false }))
+        await put(a.id, { reminderOptOut: false });
+      else await mutate();
+    });
 
   const archive = async (a: AthleteOverview) => {
     if (
@@ -376,6 +401,7 @@ export default function AthletesTable() {
                     <input
                       type="checkbox"
                       checked={a.dailyReminder}
+                      disabled={saving.has(a.id)}
                       onChange={(e) => setReminder(a, e.target.checked)}
                       aria-label={`${a.name} daily reminder`}
                     />
@@ -384,6 +410,19 @@ export default function AthletesTable() {
                     ) : !a.hasPassword ? (
                       <span className="reminder-note">after sign-up</span>
                     ) : null}
+                    {a.dailyReminder && a.reminderOptOut && (
+                      <>
+                        <span className="reminder-note">stopped emails</span>
+                        <button
+                          className="btn sm"
+                          disabled={saving.has(a.id)}
+                          onClick={() => turnEmailsOn(a)}
+                          aria-label={`Turn emails back on for ${a.name}`}
+                        >
+                          Turn emails back on
+                        </button>
+                      </>
+                    )}
                   </td>
                   <td className="mono">
                     {a.lastDate ? fmtDate(a.lastDate) : EMPTY}

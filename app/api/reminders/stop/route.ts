@@ -7,7 +7,10 @@ export const dynamic = "force-dynamic";
 
 const BAD = "That link isn't valid";
 
-/** Public. Turns one athlete's daily reminder off, and can do nothing else. */
+/**
+ * Public. Stops one athlete's daily reminder emails, and can do nothing else.
+ * The coach's switch is left alone, so the athlete stays on the coach's list.
+ */
 export async function POST(request: Request) {
   let token = new URL(request.url).searchParams.get("token") ?? "";
   if (!token) {
@@ -16,7 +19,7 @@ export async function POST(request: Request) {
   }
   const id = readStopToken(token);
   if (!id) return badRequest(BAD);
-  await sql`UPDATE athletes SET daily_reminder = false WHERE id = ${id}`;
+  await sql`UPDATE athletes SET reminder_optout = true WHERE id = ${id}`;
   return json({ ok: true });
 }
 

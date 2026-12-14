@@ -22,7 +22,7 @@ const TODAY = "2026-12-14";
 const DAY = 86_400_000;
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY);
 
-type Sent = { to: string[]; subject: string; text: string };
+type Sent = { to: string[]; subject: string; text: string; html: string };
 let sent: Sent[] = [];
 let failFor = "";
 /** Runs once, while the next email is on its way: something changing mid-run. */
@@ -84,6 +84,7 @@ const pending = (days: number, o: Over = {}) =>
   athlete({ token: `tok-${n + 1}`, invited: daysAgo(days), ...o });
 const checkIn = (id: string, date: string) =>
   sql`INSERT INTO recovery_entries (id, athlete_id, date) VALUES (${`r-${id}-${date}`}, ${id}, ${date})`;
+const optOut = (id: string) => sql`UPDATE athletes SET reminder_optout = true WHERE id = ${id}`;
 const run = (over: { cap?: number; now?: Date } = {}) =>
   r.runReminders({ origin: "https://velo.test", now: NOW, gapMs: 0, ...over });
 const recipients = () => sent.map((s) => s.to[0]).sort();
@@ -277,6 +278,7 @@ test("unclaimed: an address cleared mid-run gets nothing", async () => {
 const DROPS_OUT: [string, (a: Who) => Promise<unknown>][] = [
   ["archived", (a) => sql`UPDATE athletes SET archived = true WHERE id = ${a.id}`],
   ["switched off", (a) => sql`UPDATE athletes SET daily_reminder = false WHERE id = ${a.id}`],
+  ["opted out by the stop link", (a) => optOut(a.id)],
   ["no longer claimed", (a) => sql`UPDATE athletes SET password_hash = NULL WHERE id = ${a.id}`],
   ["checked in", (a) => checkIn(a.id, TODAY)],
   ["left with no email", (a) => moveEmail(a, null)],
@@ -345,4 +347,85 @@ test("unclaimed: an invite time with microseconds still sends and is counted", a
   assert.match(stored.at, /\.123456/, "the database kept all six places");
   assert.equal((await run()).sent, 1);
   assert.equal((await inviteState(a.id)).invite_reminders, 1);
+});
+
+/* The homepage line covers the whole Denver day of the latest run. */
+
+const ran = (
+  at: string,
+  o: { sent?: number; failed?: number; skipped?: number; names?: string[]; note?: string } = {},
+) => sql`
+  INSERT INTO reminder_runs (ran_at, sent, failed, skipped, failed_names, note)
+  VALUES (${at}, ${o.sent ?? 0}, ${o.failed ?? 0}, ${o.skipped ?? 0},
+          ${JSON.stringify(o.names ?? [])}::jsonb, ${o.note ?? ""})
+`;
+
+test("a second run the same day does not hide the first one's result", async () => {
+  const bad = await pending(3);
+  await switchedOn();
+  failFor = bad.email;
+  await run();
+  const later = new Date(NOW.getTime() + 3_600_000);
+  const second = await run({ now: later });
+  assert.deepEqual([second.sent, second.failed], [0, 0], "nothing was left to do");
+  const last = (await r.lastReminderRun())!;
+  assert.equal(last.ranAt, later.toISOString());
+  assert.deepEqual([last.sent, last.failed, last.failedNames.length], [1, 1, 1]);
+});
+
+test("the day adds up sent and failed, names each failure once, and takes the rest from the latest run", async () => {
+  await ran("2026-12-14T18:10:00Z", { sent: 2, failed: 2, skipped: 5, names: ["Kid A", "Kid B"], note: "earlier" });
+  // 8 PM in Denver: already tomorrow in UTC, still the same day.
+  await ran("2026-12-15T03:00:00Z", { sent: 1, failed: 2, skipped: 3, names: ["Kid B", "Kid C"] });
+  assert.deepEqual(await r.lastReminderRun(), {
+    ranAt: "2026-12-15T03:00:00.000Z",
+    sent: 3,
+    failed: 4,
+    skipped: 3,
+    failedNames: ["Kid A", "Kid B", "Kid C"],
+    note: "",
+  });
+});
+
+test("people the cap leaves out are not counted again by a second run", async () => {
+  await switchedOn();
+  await switchedOn();
+  await run({ cap: 1 });
+  await run({ cap: 1, now: new Date(NOW.getTime() + 3_600_000) });
+  const last = (await r.lastReminderRun())!;
+  assert.deepEqual([last.sent, last.skipped], [1, 1]);
+});
+
+test("a new Denver day starts fresh", async () => {
+  // 11 PM and then 1 AM in Denver, both on 15 December in UTC.
+  await ran("2026-12-15T06:00:00Z", { sent: 4, failed: 1, names: ["Kid A"] });
+  await ran("2026-12-15T08:00:00Z", { sent: 1 });
+  const last = (await r.lastReminderRun())!;
+  assert.deepEqual([last.sent, last.failed, last.failedNames], [1, 0, []]);
+});
+
+/* The athlete's own stop link. */
+
+test("an athlete who opted out gets no daily email but stays on the coach's list, marked", async () => {
+  const a = await switchedOn();
+  await optOut(a.id);
+  const out = await run({ cap: 0 });
+  assert.equal(out.skipped, 0, "not due, so not counted as left out by the cap");
+  assert.equal((await run()).sent, 0);
+  assert.equal(sent.length, 0);
+
+  process.env.COACH_EMAILS = "coach@r.test";
+  const digest = await import("@/lib/coachDigest");
+  await sql`DELETE FROM coach_digests`;
+  const list = await digest.runCoachDigest({ origin: "https://velo.test", now: NOW });
+  delete process.env.COACH_EMAILS;
+  assert.deepEqual([list.sent, list.missing], [1, 1]);
+  assert.match(sent[0].text, /- Kid \d+ \(stopped emails\)/);
+  assert.match(sent[0].html, /<li>Kid \d+ \(stopped emails\)<\/li>/);
+});
+
+test("a stop click does not touch the sign-up reminders", async () => {
+  const a = await pending(3);
+  await optOut(a.id);
+  assert.equal((await run()).sent, 1);
 });

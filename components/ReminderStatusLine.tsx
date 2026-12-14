@@ -31,7 +31,8 @@ export default function ReminderStatusLine({
 
   const parts = [`Reminders last ran ${when}`];
   if (status.note) parts.push(status.note);
-  else {
+  // A note is the latest run's; an earlier one the same day may still have sent.
+  if (!status.note || status.sent || status.failed) {
     const who = status.failedNames.length ? ` (${status.failedNames.join(", ")})` : "";
     parts.push(`${status.sent} sent`, `${status.failed} failed${who}`);
     if (status.skipped) parts.push(`${status.skipped} left out by the daily limit`);

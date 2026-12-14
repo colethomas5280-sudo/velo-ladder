@@ -95,7 +95,7 @@ async function unclaimedDue(now: Date, today: string): Promise<Job[]> {
 async function dailyDue(today: string): Promise<Job[]> {
   const rows = (await sql`
     SELECT a.id, a.name FROM athletes a
-    WHERE a.archived = false AND a.daily_reminder
+    WHERE a.archived = false AND a.daily_reminder AND NOT a.reminder_optout
       AND a.password_hash IS NOT NULL AND coalesce(a.invite_email, '') <> ''
       AND NOT EXISTS (SELECT 1 FROM recovery_entries r
         WHERE r.athlete_id = a.id AND r.date = ${today}::date)
@@ -115,7 +115,7 @@ async function dailyDue(today: string): Promise<Job[]> {
       // pressed stop, been removed or had their address corrected.
       const [still] = (await sql`
         SELECT a.invite_email FROM athletes a
-        WHERE a.id = ${a.id} AND a.archived = false AND a.daily_reminder
+        WHERE a.id = ${a.id} AND a.archived = false AND a.daily_reminder AND NOT a.reminder_optout
           AND a.password_hash IS NOT NULL AND coalesce(a.invite_email, '') <> ''
           AND NOT EXISTS (SELECT 1 FROM recovery_entries r
             WHERE r.athlete_id = a.id AND r.date = ${today}::date)
@@ -212,21 +212,35 @@ export async function runReminders({
   return out;
 }
 
-/** Null when it has never run, or before setup has created the table. */
+/**
+ * The Denver day of the latest run, all runs together: a second delivery finds
+ * nothing left to do and must not hide what the first one did. Sent and failed
+ * add up. The cap's leftovers and the note are the latest run's, because a
+ * later run counts the same people again.
+ *
+ * Null when it has never run, or before setup has created the table.
+ */
 export async function lastReminderRun(): Promise<ReminderStatus | null> {
   try {
-    const [r] = (await sql`
+    // Newest first. Old runs are cleared out, so this stays a short list.
+    const runs = (await sql`
       SELECT ran_at, sent, failed, skipped, failed_names, note
-      FROM reminder_runs ORDER BY ran_at DESC, id DESC LIMIT 1
+      FROM reminder_runs ORDER BY ran_at DESC, id DESC
     `) as Record<string, unknown>[];
-    if (!r) return null;
+    const [latest] = runs;
+    if (!latest) return null;
+    const ranAt = new Date(latest.ran_at as string);
+    const day = denverDate(ranAt);
+    const today = runs.filter((r) => denverDate(new Date(r.ran_at as string)) === day);
+    const total = (key: "sent" | "failed") => today.reduce((sum, r) => sum + Number(r[key]), 0);
     return {
-      ranAt: new Date(r.ran_at as string).toISOString(),
-      sent: Number(r.sent),
-      failed: Number(r.failed),
-      skipped: Number(r.skipped),
-      failedNames: (r.failed_names as string[]) ?? [],
-      note: String(r.note ?? ""),
+      ranAt: ranAt.toISOString(),
+      sent: total("sent"),
+      failed: total("failed"),
+      skipped: Number(latest.skipped),
+      // Oldest run first, each name once.
+      failedNames: [...new Set(today.reverse().flatMap((r) => (r.failed_names as string[]) ?? []))],
+      note: String(latest.note ?? ""),
     };
   } catch {
     return null;
