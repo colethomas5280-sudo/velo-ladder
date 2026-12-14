@@ -1,0 +1,201 @@
+# Email reminders — design
+
+**Date:** 2026-12-14
+**Status:** waiting for Cole's review
+**Builds on:** the invite email (`lib/email.ts`), the invite/join flow (`lib/data.ts`
+`createInvite` / `consumeInvite`), recovery check-ins (`recovery_entries`)
+
+## What this is
+
+To hold athletes to their program, the app sends two kinds of reminder email on its own:
+
+1. **Recovery check-in** — a daily nudge to athletes Cole has switched on who have not
+   logged that day.
+2. **Unclaimed account** — a nudge to athletes who were invited and have not set a
+   password, on days 3, 7 and 14.
+
+Nothing in the app runs on a schedule today, so this adds that too.
+
+## Decisions
+
+| Decision | Choice | Who decided |
+|---|---|---|
+| Who gets the daily reminder | Only athletes Cole switches on. Everyone starts off | Cole |
+| Unclaimed schedule | Days 3, 7, 14 after the invite, then stop | Cole |
+| Send time | About noon, Denver | Cole |
+| Scheduler | Vercel Cron, one job a day | Approved in the plan |
+| Daily cap | 70 reminder emails, leaving at least 30 of Resend's 100 for invites and resets | Approved in the plan |
+| Athletes already pending at launch | Their 3/7/14 count starts the day setup is run | Approved in the plan |
+| Sign-up link in a reminder | The same link, with its expiry pushed out 14 days. A new one only if the old one has expired | Approved in the plan |
+
+## When it runs
+
+`vercel.json` schedules `GET /api/cron/reminders` at `0 18 * * *` (UTC). On the free
+plan Vercel runs it once a day, at some point within that hour, so it arrives between
+**noon and 1 PM** Denver in summer and **11 AM and noon** in winter.
+
+"Today" is always the **Denver** calendar date, worked out with the `America/Denver`
+zone. The server clock is UTC and must not be used for it.
+
+The route runs only for a request carrying `Authorization: Bearer <CRON_SECRET>`, which
+Vercel adds by itself. With `CRON_SECRET` unset the route refuses every request.
+
+## Recovery check-in reminder
+
+Sent to an athlete only if all of these hold:
+
+- the daily reminder switch is on;
+- not archived;
+- has set a password and has a login email;
+- has no recovery check-in dated today (one the coach entered for them counts).
+
+**The switch.** A **Daily reminder** checkbox column on the Athletes page. Only a coach
+can change it through the app. It can be ticked before the athlete has an account;
+nothing sends until they do, and the column says "after sign-up" until then.
+
+**The email.**
+
+> Subject: Log your recovery check-in
+>
+> Hi {first name},
+>
+> Quick one: log today's recovery check-in. It takes under a minute.
+>
+> {check-in link}
+>
+> Coach Cole
+> FAST Performance, Denver
+>
+> Don't want these? Stop them here: {stop link}
+
+**The check-in link** is `/checkin`. A signed-in athlete lands on their Recovery tab with
+the check-in form open (not opened if today is already logged). A signed-out athlete
+signs in first and is then taken there. The login page follows that return address only
+when it is exactly `/checkin`, so it cannot be used to send someone to another site.
+
+**The stop link** is `/reminders/stop/{token}`. The token is the athlete's id signed with
+`AUTH_SECRET` (HMAC), so it cannot be guessed or altered, and it can do one thing: turn
+that athlete's daily reminder off. The page asks for one click of a button, because
+email scanners open links on their own and opening it must change nothing. The email
+also carries the standard one-click unsubscribe headers, which show Gmail's own
+**Unsubscribe** button and help keep the mail out of spam.
+
+## Unclaimed account reminder
+
+Sent to an athlete only if all of these hold:
+
+- not archived;
+- has a login email and no password;
+- has been invited (an athlete Cole never invited gets nothing);
+- has reached a day (3, 7, 14) that has not been reminded yet.
+
+Days are Denver calendar days since the invite was made, by email, text or copied link.
+A new invite restarts the count. To stop the reminders for one athlete, clear their
+login email or remove them from the roster. If the job misses some days, the athlete gets **one**
+reminder and the missed ones are skipped, never several in a row.
+
+Just before sending, the invite's expiry is moved to 14 days from now, keeping the same
+link, so the original email or text still works. If it had already expired, a new link
+is made.
+
+> Subject: Your Velo Ladder login is waiting
+>
+> Hi {first name},
+>
+> Coach Cole here. Your Velo Ladder account is ready but not set up yet. It's where we
+> track your velocity and recovery.
+>
+> Set your password here:
+>
+> {sign-up link}
+>
+> The link works once and expires in 14 days. If you weren't expecting this, you can
+> ignore it, or reply and let me know.
+>
+> Coach Cole
+> FAST Performance, Denver
+
+## Sending rules
+
+- **Never twice a day.** Before each send the job writes a row to `reminder_sends`,
+  which allows one per athlete, kind and date. If the row is already there, it skips.
+  So a job that runs twice cannot double-send.
+- **Cap.** At most 70 a day. Unclaimed reminders go first, then daily ones, least
+  recently reminded first, so the same athletes are not always the ones left out. The
+  number left out is recorded.
+- **Pace.** One at a time, with a short gap, well inside Resend's limit of 10 a second.
+- **Failures.** One failed email does not stop the rest. A failed unclaimed reminder
+  does not count, so it is tried again the next day.
+- **Email not set up.** Nothing is sent and the run records why.
+
+## What Cole sees
+
+A line at the top of the homepage, coach only:
+
+> Reminders last ran today at 12:14 PM · 12 sent · 0 failed
+
+It names anyone whose email failed, says when the cap left people out, and turns into a
+warning if the job has not run for more than 36 hours.
+
+## Database (schema v31)
+
+- `athletes.daily_reminder boolean NOT NULL DEFAULT false`
+- `athletes.invite_sent_at timestamptz`, set by `createInvite`
+- `athletes.invite_reminders int NOT NULL DEFAULT 0`, how many of the three days are
+  done; reset by `createInvite`
+- `reminder_sends` (athlete, kind, date, status), rows older than 60 days removed
+- `reminder_runs` (time, sent, failed, left out by the cap, note)
+
+At setup, pending athletes with an invite and no `invite_sent_at` get it set to now.
+That is the launch rule above, and running setup again changes nothing. Both new tables
+go above the row-level-security block, which must stay last.
+
+## Code
+
+| Piece | Job |
+|---|---|
+| `lib/reminders.ts` | Decide who is due, claim, send, record. No HTTP |
+| `lib/reminderToken.ts` | Sign and check stop links |
+| `lib/email.ts` | The two new emails, plus optional headers on a send |
+| `app/api/cron/reminders/route.ts` | Check the secret, call `lib/reminders.ts` |
+| `app/api/reminders/stop/route.ts` | Public, turns one switch off |
+| `app/reminders/stop/[token]/page.tsx` | The confirm button |
+| `app/checkin/page.tsx` | Sends the athlete to their check-in |
+| `AthletesTable`, `LoginForm`, `AthleteProfile`, `Dashboard` | Switch, return address, open the form, status line |
+
+The athlete `PATCH` route accepts `dailyReminder` from a coach only, the same way it
+treats the CNS band. `canSeeAthlete` is not touched.
+
+## Testing
+
+Written before the code. The cases that matter most:
+
+- each condition above, on its own, stops a send;
+- the Denver date near midnight UTC, in both summer and winter;
+- days 3, 7 and 14, a missed day, a new invite and no invite at all;
+- running the job twice sends once;
+- the cap, and who is left out;
+- no secret or a wrong secret sends nothing;
+- an altered stop token changes nothing, and opening the page changes nothing;
+- upgrading an existing database, not only building a fresh one.
+
+I cannot test the real schedule from here. After deploy, the **Run** button on the job
+in Vercel's Cron Jobs settings triggers it once, for real.
+
+## Cole's steps at launch
+
+1. Look over the pending invites on the homepage. Everyone listed with an email will be
+   emailed, so remove any test or old athletes on the Athletes page first.
+2. In Vercel, add the environment variable `CRON_SECRET` (a long random value, type
+   Secret).
+3. Push from GitHub Desktop, then run setup **right away**. Until setup runs, making an
+   invite will fail, because the new columns are not there yet.
+4. Tick **Daily reminder** for the athletes you want. Try it on yourself first with a
+   test athlete using your own second email.
+5. Press **Run** on the cron job in Vercel and check the email and the homepage line.
+   This is a real run: every athlete who is due gets their email.
+
+## Not included
+
+Text message reminders, reminders to parents, a choice of time per athlete, reminders
+for velocity sessions or movement screens, and reports on who is missing check-ins.
