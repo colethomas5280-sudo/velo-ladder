@@ -24,10 +24,13 @@ export default function RecoveryPanel({
   athleteId,
   sessions,
   onChanged,
+  onOpen,
 }: {
   athleteId: string;
   sessions: TrainingSession[];
   onChanged?: () => void;
+  /** The athlete opened today's check-in from here. */
+  onOpen?: () => void;
 }) {
   const { data, mutate, isLoading } = useSWR<RecoveryEntry[]>(
     `/api/athletes/${athleteId}/recovery`,
@@ -97,7 +100,10 @@ export default function RecoveryPanel({
 
         <button
           className="btn primary"
-          onClick={() => setEditing(todayEntry ?? "new")}
+          onClick={() => {
+            onOpen?.();
+            setEditing(todayEntry ?? "new");
+          }}
         >
           {todayEntry ? "Edit today's check-in" : "+ Log today's recovery"}
         </button>

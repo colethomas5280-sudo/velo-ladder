@@ -68,6 +68,19 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "profile", label: "Profile" },
 ];
 
+/**
+ * The reminder link's ?checkin=1 is good for one use: take it off the address,
+ * so a reload or Back cannot reopen the form. True if it was still there.
+ */
+function spendCheckinLink() {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("checkin") !== "1") return false;
+  url.searchParams.delete("checkin");
+  // The state must be null: Next then keeps its router's URL in step.
+  window.history.replaceState(null, "", url.href);
+  return true;
+}
+
 export default function AthleteProfile({
   athleteId,
   openCheckin = false,
@@ -126,12 +139,10 @@ export default function AthleteProfile({
   const [recoveryModal, setRecoveryModal] = useState<
     RecoveryEntry | "new" | null
   >(null);
-  // Once, and only after the check-ins have loaded, so a day already logged
-  // is not opened as a blank new one.
-  const openedCheckin = useRef(false);
+  // From the reminder link, and only after the check-ins have loaded, so a day
+  // already logged is not opened as a blank new one.
   useEffect(() => {
-    if (!openCheckin || openedCheckin.current || !recoveryData) return;
-    openedCheckin.current = true;
+    if (!openCheckin || !recoveryData || !spendCheckinLink()) return;
     if (!recoveryData.some((e) => e.date === todayISO()))
       // eslint-disable-next-line react-hooks/set-state-in-effect -- opens once, on arrival
       setRecoveryModal("new");
@@ -345,7 +356,10 @@ export default function AthleteProfile({
       <Masthead
         athlete={athlete}
         sessions={allSessions}
-        onLogRecovery={() => setRecoveryModal(todayRecoveryEntry ?? "new")}
+        onLogRecovery={() => {
+          spendCheckinLink();
+          setRecoveryModal(todayRecoveryEntry ?? "new");
+        }}
         action={
           <button
             className="track-link"
@@ -407,6 +421,7 @@ export default function AthleteProfile({
           athleteId={athleteId}
           sessions={allSessions}
           onChanged={() => mutateRecovery()}
+          onOpen={spendCheckinLink}
         />
       )}
 
