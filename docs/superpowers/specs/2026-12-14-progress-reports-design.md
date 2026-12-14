@@ -1,6 +1,6 @@
 # Progress reports and congratulations
 
-Status: waiting for Cole's review. To be built after the email reminders.
+Status: approved by Cole 2026-12-14. To be planned and built after the email reminders.
 
 ## What it is for
 
